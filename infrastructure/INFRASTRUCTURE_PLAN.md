@@ -1,22 +1,22 @@
-INFRASTRUCTURE PLAN
+# INFRASTRUCTURE PLAN
 
-AI OPERATIONS HQ
+# AI OPERATIONS HQ
 
-Version: 1.0
-Status: Planning
-Owner: barokah-star
+**Version:** 1.1  
+**Status:** Planning  
+**Owner:** barokah-star
 
 ---
 
-1. PURPOSE
+## 1. PURPOSE
 
 Define the infrastructure required to operate PRB AI Company and Nara Quiet Studio using shared technology.
 
-Infrastructure must be modular, scalable, cost-efficient, and capable of growing from free tools to production-grade systems.
+Infrastructure must be modular, scalable, cost-efficient, secure, and capable of growing from free tools to production-grade systems.
 
 ---
 
-2. INFRASTRUCTURE LAYERS
+## 2. INFRASTRUCTURE LAYERS
 
 The infrastructure consists of:
 
@@ -36,50 +36,65 @@ The infrastructure consists of:
 
 ---
 
-3. CLOUD INFRASTRUCTURE
+## 3. CLOUD INFRASTRUCTURE
 
-Main Cloud Account
+### Main Cloud Account
 
 One central cloud infrastructure will support both companies.
 
 Shared infrastructure:
 
 - Main server
-- Database
+- Database infrastructure
 - Automation
-- Storage
+- Storage infrastructure
 - AI integrations
 - Compute workers
 - Monitoring
-- Backup
+- Backup systems
 
-Company separation will be implemented logically through projects, folders, permissions, and databases.
+Company separation will be implemented logically through:
+
+- Separate workspaces
+- Projects
+- Folder structures
+- Permissions
+- Database separation where required
+- Company-specific configurations
+- Access control
+
+Shared infrastructure does not mean shared company data.
+
+PRB AI Company and Nara Quiet Studio must maintain separate business data, projects, assets, memories, permissions, and operational contexts.
 
 ---
 
-4. MAIN SERVER
+## 4. MAIN SERVER
 
-Responsibilities:
+### Responsibilities
 
 - Run the backend
 - Run Telegram integration
 - Run orchestration services
-- Manage task queue
+- Manage task queues
 - Manage database connections
 - Coordinate AI agents
 - Monitor workflows
+- Manage system services
 
-The main server must be independent from the owner's personal devices.
+The main server must operate independently from the owner's personal devices.
+
+The owner's phone and tablet are control interfaces, not primary infrastructure.
 
 ---
 
-5. AUTOMATION ENGINE
+## 5. AUTOMATION ENGINE
 
-Primary candidate:
+### Primary Candidate
 
 - n8n
 
-Responsibilities:
+### Responsibilities
 
 - Telegram triggers
 - Workflow automation
@@ -89,19 +104,20 @@ Responsibilities:
 - Approval workflows
 - Error handling
 - Retry mechanisms
+- Workflow monitoring
 
-Automation must be modular.
+Automation must be modular and capable of being expanded or replaced.
 
 ---
 
-6. BACKEND
+## 6. BACKEND
 
-Primary candidate:
+### Primary Candidates
 
 - Python
 - FastAPI
 
-Responsibilities:
+### Responsibilities
 
 - Task management
 - Project management
@@ -112,16 +128,17 @@ Responsibilities:
 - Approval system
 - Cost tracking
 - API services
+- System integrations
 
 ---
 
-7. DATABASE
+## 7. DATABASE
 
-Primary candidate:
+### Primary Candidate
 
 - PostgreSQL
 
-Stores:
+### Data Stored
 
 - Projects
 - Tasks
@@ -135,18 +152,19 @@ Stores:
 - AI usage
 - Cost records
 - Logs
+- System configuration
 
-Media files must be stored separately.
+Media files must be stored separately from the primary database.
 
 ---
 
-8. SHARED STORAGE
+## 8. SHARED STORAGE
 
-Primary candidate:
+### Primary Candidate
 
 - Cloudflare R2
 
-Storage must support:
+### Storage Requirements
 
 - Raw footage
 - Generated assets
@@ -156,7 +174,7 @@ Storage must support:
 - Archives
 - Backups
 
-Storage structure:
+### Storage Structure
 
 PRB/
 
@@ -168,15 +186,19 @@ SYSTEM/
 
 ARCHIVE/
 
+Company-specific assets must remain separated.
+
+Shared assets may only be accessed by authorized workspaces.
+
 Storage must be scalable without requiring migration of the entire infrastructure.
 
 ---
 
-9. AI PROVIDERS
+## 9. AI PROVIDERS
 
 The system must support multiple AI providers.
 
-Provider categories:
+### Provider Categories
 
 - General reasoning
 - Text generation
@@ -186,14 +208,17 @@ Provider categories:
 - Speech generation
 - Speech recognition
 - Coding
+- Specialized AI services
 
 The system must avoid dependency on a single provider.
 
+New providers must be addable without redesigning the entire infrastructure.
+
 ---
 
-10. AI MODEL ROUTER
+## 10. AI MODEL ROUTER
 
-Responsibilities:
+### Responsibilities
 
 - Select AI models
 - Select providers
@@ -203,7 +228,7 @@ Responsibilities:
 - Support fallback providers
 - Monitor performance
 
-Routing factors:
+### Routing Factors
 
 - Task type
 - Quality requirements
@@ -211,10 +236,12 @@ Routing factors:
 - Cost
 - Availability
 - Context requirements
+- Provider capability
+- Reliability
 
 ---
 
-11. CPU WORKERS
+## 11. CPU WORKERS
 
 CPU workers handle:
 
@@ -225,16 +252,17 @@ CPU workers handle:
 - Audio processing
 - Thumbnail generation
 - Batch operations
+- General computational tasks
 
 Workers may operate independently from the main server.
 
 ---
 
-12. GPU WORKERS
+## 12. GPU WORKERS
 
 GPU workers handle tasks requiring accelerated computation.
 
-Potential workloads:
+### Potential Workloads
 
 - AI image generation
 - AI video generation
@@ -242,6 +270,7 @@ Potential workloads:
 - AI model inference
 - Experimental models
 - Character consistency systems
+- Specialized AI workloads
 
 GPU infrastructure should preferably be activated on demand.
 
@@ -249,13 +278,13 @@ Avoid paying for idle GPU capacity.
 
 ---
 
-13. VIDEO PROCESSING
+## 13. VIDEO PROCESSING
 
-Primary engine candidate:
+### Primary Engine Candidate
 
 - FFmpeg
 
-Capabilities:
+### Capabilities
 
 - Cutting
 - Trimming
@@ -277,7 +306,7 @@ FFmpeg executes the technical operations.
 
 ---
 
-14. COMPUTE STRATEGY
+## 14. COMPUTE STRATEGY
 
 Infrastructure should support:
 
@@ -287,16 +316,15 @@ Infrastructure should support:
 - GPU processing
 - Parallel tasks
 - Queue-based execution
+- Independent worker scaling
 
 The system must minimize idle compute costs.
 
 ---
 
-15. BACKUP STRATEGY
+## 15. BACKUP STRATEGY
 
-Backup categories:
-
-Critical
+### Critical
 
 - Database
 - System configuration
@@ -304,25 +332,30 @@ Critical
 - Approved final files
 - World Bible
 - Brand assets
+- Critical project information
 
-Important
+### Important
 
 - Project files
 - Raw footage
 - Generated assets
 - Audio
+- Production assets
 
-Temporary
+### Temporary
 
 - Preview renders
 - Cache
 - Intermediate outputs
+- Temporary processing files
 
 Backups must be tested periodically.
 
+Critical systems must have a recovery procedure.
+
 ---
 
-16. MONITORING
+## 16. MONITORING
 
 Monitor:
 
@@ -337,14 +370,15 @@ Monitor:
 - Worker availability
 - Errors
 - Queue length
+- System uptime
 
 Notifications should be delivered through Telegram.
 
 ---
 
-17. SECURITY
+## 17. SECURITY
 
-Requirements:
+### Requirements
 
 - Secure API credentials
 - Environment variables
@@ -355,12 +389,15 @@ Requirements:
 - Backup protection
 - Spending limits
 - Approval gates
+- Secure communication
 
 Agents must only access resources required for their assigned tasks.
 
+Sensitive actions must require appropriate authorization.
+
 ---
 
-18. COST CONTROL
+## 18. COST CONTROL
 
 Infrastructure must support:
 
@@ -370,46 +407,61 @@ Infrastructure must support:
 - GPU spending limits
 - Storage alerts
 - Usage monitoring
+- Cost reports
+- Spending approval
 
-Upgrade decisions must be based on actual bottlenecks.
+Upgrade decisions must be based on actual bottlenecks and operational requirements.
+
+Paid infrastructure must not be activated without appropriate authorization.
 
 ---
 
-19. UPGRADE PATH
+## 19. UPGRADE PATH
 
-Phase 0: Free Prototype
+### Phase 0: Free Prototype
 
 - Free hosting where available
 - Free AI tiers
 - GitHub
 - Local development
 - Basic automation
+- Manual workflows
 
-Limitations:
+### Limitations
 
 - Quotas
 - Sleeping services
 - Limited storage
 - No guaranteed uptime
 - Limited compute
+- Restricted automation
 
-Phase 1: Starter Infrastructure
+---
+
+### Phase 1: Starter Infrastructure
 
 - Small VPS
 - Persistent database
 - Basic automation
 - Shared cloud storage
 - Basic AI API budget
+- Essential monitoring
 
-Phase 2: Growth
+---
+
+### Phase 2: Growth
 
 - Larger server
 - Dedicated workers
 - Expanded storage
 - Multiple AI providers
 - Advanced workflows
+- Improved monitoring
+- Increased automation
 
-Phase 3: Production
+---
+
+### Phase 3: Production
 
 - Multiple workers
 - On-demand GPU
@@ -417,13 +469,15 @@ Phase 3: Production
 - High reliability
 - Automated backups
 - Parallel production
+- Improved recovery systems
+- Scalable infrastructure
 
 ---
 
-20. INFRASTRUCTURE PRINCIPLES
+## 20. INFRASTRUCTURE PRINCIPLES
 
 1. Shared infrastructure for both companies.
-2. Separate company workspaces.
+2. Separate company workspaces and data.
 3. Modular services.
 4. Provider-independent architecture.
 5. Storage independent from compute.
@@ -432,13 +486,17 @@ Phase 3: Production
 8. Security by design.
 9. Mobile-first control.
 10. Upgrade only when required.
+11. Avoid unnecessary infrastructure complexity.
+12. Maintain owner control over critical operations.
 
 ---
 
-21. CURRENT STATUS
+## 21. CURRENT STATUS
 
-Status: Planning
+**Status:** Planning
 
 No production infrastructure has been deployed.
 
 Infrastructure implementation will begin with the free prototype phase and expand gradually.
+
+The system will prioritize experimentation, validation, cost efficiency, security, and gradual upgrades.
