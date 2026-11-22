@@ -66,8 +66,11 @@ Owner responsibilities:
 
 📚 MASTER DOCUMENTS
 
-- "Master Infrastructure Blueprint" (MASTER_BLUEPRINT.md)
-- "Implementation Roadmap" (ROADMAP.md)
+- MASTER_BLUEPRINT.md
+- architecture/SYSTEM_ARCHITECTURE.md
+- infrastructure/INFRASTRUCTURE_PLAN.md
+- ROADMAP.md
+- IMPLEMENTATION_CHECKLIST.md
 
 ---
 
