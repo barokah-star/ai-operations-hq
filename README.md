@@ -83,9 +83,11 @@ Current progress:
 - [x] GitHub account created
 - [x] HQ repository created
 - [x] Master Blueprint documented
+- [x] System Architecture documented
+- [x] Infrastructure Plan documented
 - [x] Roadmap documented
+- [ ] Implementation Checklist audited
 - [ ] HQ Dashboard completed
-- [ ] System documentation structure
 - [ ] Telegram HQ Bot
 - [ ] Core backend
 - [ ] Shared storage
