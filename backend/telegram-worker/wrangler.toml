@@ -1,0 +1,7 @@
+name = "ai-operations-hq"
+main = "src/index.js"
+compatibility_date = "2026-11-24"
+
+[vars]
+# OWNER_CHAT_ID may be set here after obtaining your Telegram chat ID.
+# Keep BOT_TOKEN and WEBHOOK_SECRET as Cloudflare Worker secrets, never in this file.
