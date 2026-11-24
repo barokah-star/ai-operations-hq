@@ -203,6 +203,47 @@ Free or minimal.
 
 ---
 
+
+## PHASE 3A: AI QUALITY & RECOVERY
+
+**Status: SPECIFICATION CREATED**
+
+### Goal
+
+Make quality assurance, error analysis, bounded repair, and verification shared capabilities across all workspaces.
+
+### Components
+
+- [ ] Task acceptance criteria
+- [ ] QC review outcomes: PASS / FAIL / NEEDS_OWNER_REVIEW / BLOCKED
+- [ ] Evidence-backed error classification
+- [ ] Root-cause analysis records
+- [ ] Repair attempt history
+- [ ] Maximum 3 automated repair attempts by default
+- [ ] Verification and regression checks
+- [ ] Owner approval gates for risky repairs
+- [ ] Error & Learning Registry
+- [ ] Telegram approval and escalation messages
+
+### Implementation order
+
+1. Add review and acceptance-criteria fields to task records.
+2. Implement deterministic checks and test-result storage.
+3. Implement incident/error records.
+4. Implement bounded repair orchestration.
+5. Implement post-repair verification.
+6. Add Owner approval and escalation.
+7. Add PRB and Nara Quiet quality rules.
+
+### Safety
+
+No unrestricted self-modification, unlimited retries, autonomous spending, publishing, destructive changes, or production security changes.
+
+### Specification
+
+See `architecture/AI_QUALITY_AND_RECOVERY.md`.
+
+
 # PHASE 4: SHARED STORAGE
 
 ## Goal
