@@ -33,6 +33,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Configure Telegram secrets on Worker
+        if: env.TELEGRAM_CONFIGURED == 'true'
         run: |
           printf '%s' "$BOT_TOKEN" | npx wrangler secret put BOT_TOKEN
           printf '%s' "$WEBHOOK_SECRET" | npx wrangler secret put WEBHOOK_SECRET
@@ -41,8 +42,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+          TELEGRAM_CONFIGURED: ${{ secrets.BOT_TOKEN != '' && secrets.WEBHOOK_SECRET != '' }}
 
       - name: Register Telegram webhook
+        if: env.TELEGRAM_CONFIGURED == 'true'
         run: |
           curl --fail --silent --show-error \
             --request POST \
@@ -52,3 +55,4 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+          TELEGRAM_CONFIGURED: ${{ secrets.BOT_TOKEN != '' && secrets.WEBHOOK_SECRET != '' }}
