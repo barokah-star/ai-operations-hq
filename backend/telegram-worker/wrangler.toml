@@ -2,6 +2,11 @@ name = "ai-operations-hq"
 main = "src/index.js"
 compatibility_date = "2026-11-24"
 
+[[d1_databases]]
+binding = "DB"
+database_name = "ai-operations-hq-db"
+database_id = "a138bef5-06e6-44b4-a9e7-f987f026dffd"
+
 [vars]
-# OWNER_CHAT_ID may be set here after obtaining your Telegram chat ID.
-# Keep BOT_TOKEN and WEBHOOK_SECRET as Cloudflare Worker secrets, never in this file.
+# OWNER_CHAT_ID may be configured as a Worker secret/variable.
+# Keep BOT_TOKEN and WEBHOOK_SECRET as Worker secrets, never in this file.
