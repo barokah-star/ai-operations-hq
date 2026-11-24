@@ -11,6 +11,8 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      TELEGRAM_CONFIGURED: ${{ secrets.BOT_TOKEN != '' && secrets.WEBHOOK_SECRET != '' }}
     defaults:
       run:
         working-directory: backend/telegram-worker
@@ -42,7 +44,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
-          TELEGRAM_CONFIGURED: ${{ secrets.BOT_TOKEN != '' && secrets.WEBHOOK_SECRET != '' }}
 
       - name: Register Telegram webhook
         if: env.TELEGRAM_CONFIGURED == 'true'
@@ -55,4 +56,3 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
-          TELEGRAM_CONFIGURED: ${{ secrets.BOT_TOKEN != '' && secrets.WEBHOOK_SECRET != '' }}
