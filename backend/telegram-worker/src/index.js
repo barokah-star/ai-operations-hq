@@ -24,6 +24,8 @@ function helpText() {
     "/status - Status sistem",
     "/task <instruksi> - Buat dan simpan tugas",
     "/tasks - Lihat 10 tugas terbaru",
+    "/agents - Lihat daftar AI Agent terdaftar",
+    "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
     "/taskinfo <id> - Detail tugas",
     "/cancel <id> - Batalkan tugas",
     "/prb <instruksi> - Buat tugas workspace PRB",
@@ -47,17 +49,17 @@ async function createTask(env, chatId, workspace, instruction) {
 
 async function listTasks(env, chatId) {
   const result = await env.DB.prepare(
-    "SELECT id, workspace, title, status, priority, created_at FROM tasks WHERE owner_chat_id = ? ORDER BY created_at DESC LIMIT 10"
+    "SELECT t.id, t.workspace, t.title, t.status, t.priority, t.created_at, a.name AS agent_name FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? ORDER BY t.created_at DESC LIMIT 10"
   ).bind(String(chatId)).all();
   if (!result.results?.length) return "Belum ada tugas tersimpan. Kirim /task <instruksi> untuk membuat tugas.";
   return "📋 10 TUGAS TERBARU\n\n" + result.results.map((t, i) =>
-    `${i + 1}. [${shortId(t.id)}] ${t.workspace} · ${t.status}\n${t.title}`
+    `${i + 1}. [${shortId(t.id)}] ${t.workspace} · ${t.status}${t.agent_name ? ` · ${t.agent_name}` : ""}\n${t.title}`
   ).join("\n\n");
 }
 
 async function taskInfo(env, chatId, short) {
   const result = await env.DB.prepare(
-    "SELECT id, workspace, title, instruction, status, priority, created_at, updated_at FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 1"
+    "SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.priority, t.created_at, t.updated_at, a.name AS agent_name FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 1"
   ).bind(String(chatId), `${short}%`).all();
   if (!result.results?.length) return "Tugas tidak ditemukan. Periksa ID dari /tasks.";
   if (result.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas. Gunakan lebih banyak karakter ID.";
@@ -68,6 +70,7 @@ async function taskInfo(env, chatId, short) {
     `Workspace: ${t.workspace}`,
     `Status: ${t.status}`,
     `Prioritas: ${t.priority}`,
+    `Agent: ${t.agent_name || "Belum ditugaskan"}`,
     `Dibuat: ${t.created_at}`,
     "",
     t.instruction,
@@ -83,7 +86,51 @@ async function cancelTask(env, chatId, short) {
   return "Tugas tidak ditemukan atau statusnya tidak memungkinkan pembatalan.";
 }
 
-async function handleMessage(update, env) {
+
+async function listAgents(env) {
+  const result = await env.DB.prepare(
+    "SELECT id, name, role, description, status FROM agents ORDER BY name"
+  ).all();
+  if (!result.results?.length) return "Belum ada Agent terdaftar.";
+  return "🤖 AGENT REGISTRY\\n\\n" + result.results.map((a) =>
+    `• ${a.name} [${a.status}]\\n  ID: ${a.id}\\n  Peran: ${a.role}\\n  ${a.description}`
+  ).join("\\n\\n");
+}
+
+function chooseAgent(workspace, instruction) {
+  const value = instruction.toLowerCase();
+  if (workspace === "PRB") return "prb-operations";
+  if (workspace === "NARA") return "nara-creative";
+  if (/database|postgres|sql|backend|api|cloudflare|github|server|kode|coding|arsitektur|infrastruktur/.test(value)) {
+    return "platform-engineer";
+  }
+  if (/riset|research|analisis|analisa|bandingkan|validasi|data|informasi/.test(value)) {
+    return "research-analyst";
+  }
+  return "hq-orchestrator";
+}
+
+async function dispatchTask(env, chatId, short) {
+  const matches = await env.DB.prepare(
+    "SELECT id, workspace, instruction, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), `${short}%`).all();
+  if (!matches.results?.length) return "Tugas tidak ditemukan. Gunakan /tasks untuk melihat ID.";
+  if (matches.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas. Gunakan lebih banyak karakter ID.";
+  const task = matches.results[0];
+  if (!["CREATED", "READY"].includes(task.status)) {
+    return `Tugas ${shortId(task.id)} berstatus ${task.status} dan tidak bisa didispatch.`;
+  }
+  const agentId = chooseAgent(task.workspace, task.instruction);
+  const agent = await env.DB.prepare(
+    "SELECT id, name FROM agents WHERE id = ? AND status = 'ACTIVE'"
+  ).bind(agentId).first();
+  if (!agent) return "Agent tujuan tidak tersedia atau sedang tidak aktif.";
+  await env.DB.prepare(
+    "UPDATE tasks SET assigned_agent_id = ?, status = 'READY', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_chat_id = ?"
+  ).bind(agent.id, task.id, String(chatId)).run();
+  return `📨 Tugas ${shortId(task.id)} diarahkan ke ${agent.name}.\\nStatus: READY\\n\\nCatatan: ini baru penugasan/routing. Agent belum menjalankan pekerjaan secara otomatis.`;
+}
+\nasync function handleMessage(update, env) {
   const message = update.message;
   if (!message?.chat?.id) return;
   const chatId = message.chat.id;
@@ -132,6 +179,12 @@ async function handleMessage(update, env) {
         break;
       case "/tasks":
         reply = await listTasks(env, chatId);
+        break;
+      case "/agents":
+        reply = await listAgents(env);
+        break;
+      case "/dispatch":
+        reply = args ? await dispatchTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /dispatch <id>";
         break;
       case "/taskinfo":
         reply = args ? await taskInfo(env, chatId, args.split(/\s+/)[0]) : "Format: /taskinfo <id>";
