@@ -92,9 +92,9 @@ async function listAgents(env) {
     "SELECT id, name, role, description, status FROM agents ORDER BY name"
   ).all();
   if (!result.results?.length) return "Belum ada Agent terdaftar.";
-  return "🤖 AGENT REGISTRY\\n\\n" + result.results.map((a) =>
-    `• ${a.name} [${a.status}]\\n  ID: ${a.id}\\n  Peran: ${a.role}\\n  ${a.description}`
-  ).join("\\n\\n");
+  return "🤖 AGENT REGISTRY\n\n" + result.results.map((a) =>
+    `• ${a.name} [${a.status}]\n  ID: ${a.id}\n  Peran: ${a.role}\n  ${a.description}`
+  ).join("\n\n");
 }
 
 function chooseAgent(workspace, instruction) {
@@ -128,9 +128,10 @@ async function dispatchTask(env, chatId, short) {
   await env.DB.prepare(
     "UPDATE tasks SET assigned_agent_id = ?, status = 'READY', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_chat_id = ?"
   ).bind(agent.id, task.id, String(chatId)).run();
-  return `📨 Tugas ${shortId(task.id)} diarahkan ke ${agent.name}.\\nStatus: READY\\n\\nCatatan: ini baru penugasan/routing. Agent belum menjalankan pekerjaan secara otomatis.`;
+  return `📨 Tugas ${shortId(task.id)} diarahkan ke ${agent.name}.\nStatus: READY\n\nCatatan: ini baru penugasan/routing. Agent belum menjalankan pekerjaan secara otomatis.`;
 }
-\nasync function handleMessage(update, env) {
+
+async function handleMessage(update, env) {
   const message = update.message;
   if (!message?.chat?.id) return;
   const chatId = message.chat.id;
