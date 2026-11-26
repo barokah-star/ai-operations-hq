@@ -51,3 +51,61 @@ test("previous-stage artifact context is bounded to protect model input size", (
   assert.ok(context.length < 7200);
   assert.ok(context.includes("x".repeat(7000)));
 });
+
+function createMockDb({ inactiveAgent } = {}) {
+  const statements = [];
+  return {
+    statements,
+    prepare(sql) {
+      return {
+        args: [],
+        bind(...args) { this.args = args; return this; },
+        async first() {
+          if (sql.includes("SELECT id FROM agents")) {
+            const id = this.args[0];
+            return id === inactiveAgent ? null : { id };
+          }
+          return null;
+        },
+        async run() {
+          statements.push({ sql, args: this.args });
+          return { success: true };
+        },
+      };
+    },
+  };
+}
+
+test("workflow creation assigns agents, stores criteria, and chains stages in order", async () => {
+  const { createProductionWorkflow } = await import("../src/production-workflow.js");
+  const DB = createMockDb();
+  const env = { DB };
+  const parent = { id: "root-workflow-id", workspace: "PRB" };
+  const created = await createProductionWorkflow(env, 12345, parent, "Promo potong rambut");
+
+  assert.equal(created.length, 5);
+  const inserts = DB.statements.filter(x => x.sql.includes("INSERT INTO tasks"));
+  const dependencies = DB.statements.filter(x => x.sql.includes("INSERT INTO task_dependencies"));
+  const events = DB.statements.filter(x => x.sql.includes("PRODUCTION_STAGE_CREATED"));
+  assert.equal(inserts.length, 5);
+  assert.equal(dependencies.length, 5);
+  assert.equal(events.length, 5);
+  assert.ok(inserts.every(x => x.sql.includes("acceptance_criteria")));
+  assert.deepEqual(inserts.map(x => x.args[5]), ["research-analyst", "prb-operations", "prb-operations", "prb-operations", "qa-reviewer"]);
+  assert.ok(inserts.every(x => JSON.parse(x.args[6]).length >= 3));
+  assert.equal(dependencies[0].args[2], parent.id);
+  for (let i = 1; i < dependencies.length; i++) {
+    assert.equal(dependencies[i].args[2], created[i - 1].id);
+  }
+  assert.deepEqual(dependencies.map(x => x.args[3]), created.map(x => x.id));
+});
+
+test("workflow creation validates every required agent before inserting any task", async () => {
+  const { createProductionWorkflow } = await import("../src/production-workflow.js");
+  const DB = createMockDb({ inactiveAgent: "qa-reviewer" });
+  await assert.rejects(
+    createProductionWorkflow({ DB }, 12345, { id: "root", workspace: "PRB" }, "Test brief"),
+    /Required production agent unavailable: qa-reviewer/
+  );
+  assert.equal(DB.statements.length, 0);
+});
