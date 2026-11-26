@@ -270,7 +270,7 @@ async function diagnoseTask(env, chatId, short) {
 
 
 async function createRepairPlan(env, chatId, input) {
-  const parts = input.trim().split(/\\s+/);
+  const parts = input.trim().split(/\s+/);
   const short = parts.shift();
   const detail = parts.join(" ").trim();
   if (!short || !detail.includes("|")) return "Format: /repairplan <id> <diagnosis | tindakan perbaikan>";
@@ -627,19 +627,19 @@ async function handleMessage(update, env) {
         reply = args ? await rejectTask(env, chatId, args) : "Format: /reject <id> <alasan revisi>";
         break;
       case "/diagnose":
-        reply = args ? await diagnoseTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /diagnose <id>";
+        reply = args ? await diagnoseTask(env, chatId, args.split(/\s+/)[0]) : "Format: /diagnose <id>";
         break;
       case "/repairplan":
         reply = args ? await createRepairPlan(env, chatId, args) : "Format: /repairplan <id> <diagnosis | tindakan>";
         break;
       case "/repairlog":
-        reply = args ? await repairLog(env, chatId, args.split(/\\s+/)[0]) : "Format: /repairlog <id>";
+        reply = args ? await repairLog(env, chatId, args.split(/\s+/)[0]) : "Format: /repairlog <id>";
         break;
       case "/verify":
-        reply = args ? await verifyTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /verify <id>";
+        reply = args ? await verifyTask(env, chatId, args.split(/\s+/)[0]) : "Format: /verify <id>";
         break;
       case "/verifylog":
-        reply = args ? await verificationLog(env, chatId, args.split(/\\s+/)[0]) : "Format: /verifylog <id>";
+        reply = args ? await verificationLog(env, chatId, args.split(/\s+/)[0]) : "Format: /verifylog <id>";
         break;
       case "/tasks":
         reply = await listTasks(env, chatId);
