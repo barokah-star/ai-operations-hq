@@ -67,6 +67,8 @@ function helpText() {
     "/help - Bantuan",
     "/status - Status sistem",
     "/task <instruksi> - Buat dan simpan tugas",
+    "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
+    "/review <id> - Jalankan pemeriksaan QC dasar",
     "/tasks - Lihat 10 tugas terbaru",
     "/agents - Lihat daftar AI Agent terdaftar",
     "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
@@ -125,6 +127,71 @@ async function taskInfo(env, chatId, short) {
     "",
     t.instruction,
   ].join("\n");
+}
+
+async function setTaskCriteria(env, chatId, input) {
+  const parts = input.split(/\\s+/);
+  const short = parts.shift();
+  const raw = parts.join(" ").trim();
+  if (!short || !raw) return "Format: /criteria <id> <kriteria1 | kriteria2>";
+  const criteria = raw.split("|").map(x => x.trim()).filter(Boolean);
+  if (!criteria.length || criteria.length > 8 || criteria.some(x => x.length > 300)) {
+    return "Kriteria harus 1-8 butir, masing-masing maksimal 300 karakter. Pisahkan dengan tanda |.";
+  }
+  const matches = await env.DB.prepare(
+    "SELECT id, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), `${short}%`).all();
+  if (!matches.results?.length) return "Tugas tidak ditemukan.";
+  if (matches.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const task = matches.results[0];
+  if (["CANCELLED"].includes(task.status)) return "Kriteria tidak bisa diubah untuk tugas yang dibatalkan.";
+  await env.DB.prepare(
+    "UPDATE tasks SET acceptance_criteria = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+  ).bind(JSON.stringify(criteria), task.id).run();
+  await env.DB.prepare(
+    "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'ACCEPTANCE_CRITERIA_SET', 'OWNER', ?)"
+  ).bind(crypto.randomUUID(), task.id, JSON.stringify(criteria)).run();
+  return `📌 Kriteria penerimaan disimpan untuk tugas ${shortId(task.id)}:\\n` + criteria.map((x,i)=>`${i+1}. ${x}`).join("\\n") + "\\n\\nJalankan /review <id> setelah hasil tugas tersedia.";
+}
+
+async function reviewTask(env, chatId, short) {
+  const matches = await env.DB.prepare(
+    "SELECT id, workspace, title, acceptance_criteria FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), `${short}%`).all();
+  if (!matches.results?.length) return "Tugas tidak ditemukan.";
+  if (matches.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const task = matches.results[0];
+  let criteria = [];
+  try { criteria = task.acceptance_criteria ? JSON.parse(task.acceptance_criteria) : []; } catch {}
+  const run = await env.DB.prepare(
+    "SELECT id, status, result FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1"
+  ).bind(task.id).first();
+  let outcome = "NEEDS_OWNER_REVIEW";
+  const evidence = [];
+  if (!criteria.length) {
+    outcome = "BLOCKED";
+    evidence.push("Belum ada acceptance criteria. Tetapkan dengan /criteria.");
+  }
+  if (!run || run.status !== "SUCCEEDED" || !run.result?.trim()) {
+    outcome = "BLOCKED";
+    evidence.push("Belum ada hasil eksekusi sukses yang dapat diperiksa.");
+  }
+  if (criteria.length && run?.status === "SUCCEEDED" && run.result?.trim()) {
+    evidence.push("Kriteria penerimaan tersedia (" + criteria.length + " butir).");
+    evidence.push("Hasil eksekusi sukses dan tidak kosong.");
+    evidence.push("Pemeriksaan semantik belum otomatis tersedia; Owner perlu mencocokkan hasil dengan setiap kriteria.");
+  }
+  const reviewId = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO task_reviews (id, task_id, run_id, outcome, review_method, criteria_snapshot, evidence, reviewer) VALUES (?, ?, ?, ?, 'DETERMINISTIC_BASELINE', ?, ?, 'SYSTEM')"
+  ).bind(reviewId, task.id, run?.id || null, outcome, JSON.stringify(criteria), evidence.join("\\n")).run();
+  await env.DB.prepare(
+    "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'QC_REVIEW_RECORDED', 'SYSTEM', ?)"
+  ).bind(crypto.randomUUID(), task.id, `review=${reviewId}; outcome=${outcome}`).run();
+  return `🔎 QC REVIEW ${shortId(task.id)}\\nOutcome: ${outcome}\\nMetode: deterministic baseline\\n\\n` +
+    (criteria.length ? "KRITERIA:\\n" + criteria.map((x,i)=>`${i+1}. ${x}`).join("\\n") + "\\n\\n" : "") +
+    "BUKTI:\\n" + evidence.map(x=>"• "+x).join("\\n") +
+    (outcome === "NEEDS_OWNER_REVIEW" ? "\\n\\nBelum PASS. Owner harus memeriksa hasil terhadap kriteria." : "");
 }
 
 async function cancelTask(env, chatId, short) {
@@ -374,7 +441,7 @@ async function handleMessage(update, env) {
         reply = "HQ online. Telegram terhubung ke AI Operations HQ.\n\n" + helpText();
         break;
       case "/status":
-        reply = "🟢 AI Operations HQ\n\nTelegram Gateway: ONLINE\nBackend: ONLINE\nDatabase D1: TERHUBUNG\nTask Manager: AKTIF\nAI execution: BELUM AKTIF\nQuality & Recovery: DESAIN";
+        reply = "🟢 AI Operations HQ\n\nTelegram Gateway: ONLINE\nBackend: ONLINE\nDatabase D1: TERHUBUNG\nTask Manager: AKTIF\nAI execution: BELUM AKTIF\nQuality Control: BASELINE AKTIF (review owner diperlukan)";
         break;
       case "/task":
         if (!args) {
@@ -397,6 +464,12 @@ async function handleMessage(update, env) {
           const id = await createTask(env, chatId, workspace, args);
           reply = `✅ Tugas berhasil disimpan.\nID: ${id}\nWorkspace: ${workspace}\nStatus: CREATED`;
         }
+        break;
+      case "/criteria":
+        reply = args ? await setTaskCriteria(env, chatId, args) : "Format: /criteria <id> <kriteria1 | kriteria2>";
+        break;
+      case "/review":
+        reply = args ? await reviewTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /review <id>";
         break;
       case "/tasks":
         reply = await listTasks(env, chatId);
