@@ -341,8 +341,13 @@ async function approveTask(env, chatId, short) {
   if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
   const task = rows.results[0];
   if (task.status !== "WAITING_INPUT") return "Tugas tidak sedang menunggu persetujuan Owner.";
-  const pendingChildren = await env.DB.prepare("SELECT COUNT(*) AS count FROM task_dependencies d JOIN tasks c ON c.id = d.child_task_id WHERE d.owner_chat_id = ? AND d.parent_task_id = ? AND c.status <> 'COMPLETED'").bind(String(chatId), task.id).first();
-  if (Number(pendingChildren?.count || 0) > 0) return "Persetujuan parent diblokir: masih ada " + pendingChildren.count + " subtask belum COMPLETED. Lihat /subtasks " + task.id.slice(0,8) + ".";
+  const productionStage = await env.DB.prepare(
+    "SELECT id FROM task_events WHERE task_id = ? AND event_type = 'PRODUCTION_STAGE_CREATED' LIMIT 1"
+  ).bind(task.id).first();
+  if (!productionStage) {
+    const pendingChildren = await env.DB.prepare("SELECT COUNT(*) AS count FROM task_dependencies d JOIN tasks c ON c.id = d.child_task_id WHERE d.owner_chat_id = ? AND d.parent_task_id = ? AND c.status <> 'COMPLETED'").bind(String(chatId), task.id).first();
+    if (Number(pendingChildren?.count || 0) > 0) return "Persetujuan parent diblokir: masih ada " + pendingChildren.count + " subtask belum COMPLETED. Lihat /subtasks " + task.id.slice(0,8) + ".";
+  }
 
   const latestRun = await env.DB.prepare("SELECT id, status, result FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1").bind(task.id).first();
   const review = await env.DB.prepare("SELECT id, run_id, outcome FROM task_reviews WHERE task_id = ? ORDER BY created_at DESC LIMIT 1").bind(task.id).first();
