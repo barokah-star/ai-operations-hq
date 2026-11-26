@@ -92,3 +92,10 @@ Allowed file extensions are md, txt, json, and csv. Content is limited to 6,000 
 To enable it, add a fine-grained GitHub token as the GitHub Actions repository secret `GITHUB_TOKEN`, scoped only to this repository with Contents: Read and write and Pull requests: Read and write. Do not send the token through Telegram or commit it. The deploy workflow transfers it to the Worker as a secret only when configured. Without it, `/ghstatus` reports not configured and `/ghdraft` makes no GitHub changes.
 
 A successful draft PR is not approved work. The Owner must review and merge it manually. Paid AI execution remains independent and disabled by default.
+
+
+## AI Worker orchestration and Cloudflare Workers AI
+
+`/work`, `/workprb`, and `/worknara` create a task, route it to the matching specialist, and attempt execution in one workflow. Execution remains OFF unless an explicit provider mode is configured. `/workstatus` reports readiness without running inference.
+
+An optional native Cloudflare Workers AI binding (`env.AI`) is configured in Wrangler. Select `AI_PROVIDER=cloudflare-workers-ai`, set `AI_EXECUTION_MODE=cloudflare_free`, and optionally set `AI_MODEL`; the default model is `@cf/google/gemma-4-26b-a4b-it`. This mode is intentionally not enabled by deployment. Cloudflare documents a 10,000-Neuron/day free allocation. On Workers Paid, usage beyond this allocation is billable, so confirm the account plan and monitor usage before enabling. Do not activate this mode until the Owner confirms the account is on Workers Free or explicitly accepts the billing exposure. Official references: https://developers.cloudflare.com/workers-ai/configuration/bindings/ and https://developers.cloudflare.com/workers-ai/platform/pricing/.
