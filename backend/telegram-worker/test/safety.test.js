@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+const repairMigration = await readFile(new URL("../migrations/0007_bounded_repair.sql", import.meta.url), "utf8");
+const verificationMigration = await readFile(new URL("../migrations/0008_verification.sql", import.meta.url), "utf8");
+
+test("Owner-facing recovery commands are registered", () => {
+  for (const command of ["/diagnose", "/repairplan", "/repairlog", "/verify", "/verifylog"]) {
+    assert.ok(source.includes('case "' + command + '"'), "missing command " + command);
+  }
+});
+
+test("repair attempts are bounded to three", () => {
+  assert.match(repairMigration, /attempt_number BETWEEN 1 AND 3/);
+  assert.match(source, /if \(attempt > 3\)/);
+});
+
+test("repair proposals do not claim that changes were applied", () => {
+  assert.match(source, /status: PROPOSED/);
+  assert.match(source, /Belum ada perubahan yang dijalankan/);
+});
+
+test("verification cannot auto-certify PASS in the current baseline", () => {
+  const start = source.indexOf("async function verifyTask");
+  const end = source.indexOf("async function verificationLog", start);
+  assert.ok(start >= 0 && end > start, "verification function must exist");
+  const fn = source.slice(start, end);
+  assert.match(fn, /outcome = "BLOCKED"/);
+  assert.match(fn, /outcome = "NEEDS_OWNER_REVIEW"/);
+  assert.doesNotMatch(fn, /outcome = "PASS"/);
+  assert.match(verificationMigration, /'PASS', 'FAIL', 'BLOCKED', 'NEEDS_OWNER_REVIEW'/);
+});
+
+test("paid execution remains guarded by explicit policy and positive budget", () => {
+  assert.match(source, /executionMode === "paid" && \(!policy\?\.paid_execution_enabled \|\| Number\(policy\?\.monthly_budget_usd \|\| 0\) <= 0\)/);
+});
+
+test("sensitive deployment secrets are not hardcoded in Worker source", () => {
+  assert.doesNotMatch(source, /(?:sk-[A-Za-z0-9]{20,}|\d{8,}:AA[A-Za-z0-9_-]{20,})/);
+});
