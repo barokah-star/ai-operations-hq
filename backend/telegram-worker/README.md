@@ -1,21 +1,64 @@
-# AI Operations HQ Telegram Gateway (Prototype)
+# AI Operations HQ Telegram Gateway
 
-This Cloudflare Worker is the initial Telegram gateway for AI Operations HQ.
+Cloudflare Worker gateway and task command center for AI Operations HQ.
 
-## Features
-- GET / health endpoint
-- POST /telegram Telegram webhook endpoint
-- Webhook secret validation
-- Commands: /start, /help, /status, /task, /prb, /nara, /report, /cancel
-- Optional owner-only restriction via OWNER_CHAT_ID
+## Current capabilities
 
-## Secrets
-Set these in Cloudflare Worker Settings > Variables and Secrets:
-- BOT_TOKEN (Secret)
-- WEBHOOK_SECRET (Secret)
-- OWNER_CHAT_ID (optional; plain text variable)
+- Telegram webhook with secret-token validation
+- Owner-only chat restriction through `OWNER_CHAT_ID`
+- D1-backed task creation, listing, dispatch, and task details
+- Agent Registry
+- Task execution history and audit events
+- Bounded AI execution with a 45-second request timeout and 1,200-token output cap
+- Provider status command that never reveals credentials
 
-Do not commit bot tokens or webhook secrets.
+## Telegram commands
 
-## Important
-This is a gateway prototype. It does not persist tasks, run AI agents, or connect to storage yet.
+- `/start`, `/help`
+- `/status`
+- `/task <instruction>`, `/tasks`, `/taskinfo <id>`, `/cancel <id>`
+- `/agents`, `/dispatch <id>`
+- `/execute <id>`, `/taskresult <id>`
+- `/provider`
+- `/prb <instruction>`, `/nara <instruction>`, `/report`
+
+## Zero-cost-first policy
+
+AI execution remains disabled unless both `AI_API_KEY` and `AI_MODEL` are configured. No provider is called when those values are absent. Do not add paid API credentials until the Owner explicitly approves a budget.
+
+The architecture supports two request formats:
+
+1. `responses`: OpenAI Responses API.
+2. `chat_completions`: OpenAI-compatible Chat Completions endpoints offered by some providers.
+
+Provider compatibility does not mean a provider is free. Free-tier eligibility, quotas, rate limits, model names, and terms must be checked with the provider before configuring it. Never assume an API is free because its chat website has a free plan.
+
+## Provider configuration
+
+Set these as GitHub Actions repository secrets only after Owner approval:
+
+- `AI_API_KEY`: provider API key
+- `AI_MODEL`: exact model identifier
+- `AI_PROVIDER`: provider label for logs, e.g. `openai`, `gemini-compatible`, `groq-compatible`
+- `AI_API_URL`: full endpoint URL for non-default endpoints
+- `AI_API_MODE`: `responses` or `chat_completions`
+
+For OpenAI, the default endpoint is `https://api.openai.com/v1/responses` and mode is `responses`.
+
+For an OpenAI-compatible endpoint, configure its documented chat-completions URL and set mode to `chat_completions`. Confirm that the provider supports Bearer authentication and the request fields used by this Worker before enabling it.
+
+Secrets are transferred to Cloudflare Worker through the GitHub Actions deploy workflow. Never commit credentials or paste them into source files.
+
+## Deployment
+
+GitHub Actions applies D1 migrations, deploys the Worker, and configures only optional secrets that have been explicitly added to the repository.
+
+## Security and cost controls
+
+- AI calls do not happen until credentials and model are configured.
+- Each execution has a 45-second timeout.
+- Output is capped at 1,200 tokens.
+- Task result and error records are stored in D1.
+- No automatic retries, autonomous spending, publishing, or destructive external actions.
+- Owner approval is required before enabling paid API use.
+
