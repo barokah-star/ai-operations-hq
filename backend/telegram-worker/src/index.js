@@ -228,14 +228,14 @@ async function productionStatus(env, chatId, short) {
   if (!rows.results?.length) return "Workflow " + root.id.slice(0,8) + " belum memiliki tahap produksi.";
   const lines = rows.results.map((task, index) =>
     (index + 1) + ". [" + task.id.slice(0,8) + "] " + task.title +
-    "\\n   Status: " + task.status + " · Agent: " + (task.agent_name || "Belum ditugaskan") +
-    (task.artifact_title ? "\\n   Artefak: " + task.artifact_title : "")
+    "\n   Status: " + task.status + " · Agent: " + (task.agent_name || "Belum ditugaskan") +
+    (task.artifact_title ? "\n   Artefak: " + task.artifact_title : "")
   );
   const completed = rows.results.filter(x => x.status === "COMPLETED").length;
-  return "🏭 PRODUCTION STATUS\\nWorkspace: " + root.workspace +
-    "\\nWorkflow: " + root.id.slice(0,8) +
-    "\\nProgress: " + completed + "/" + rows.results.length + " tahap disetujui\\n\\n" +
-    lines.join("\\n\\n");
+  return "🏭 PRODUCTION STATUS\nWorkspace: " + root.workspace +
+    "\nWorkflow: " + root.id.slice(0,8) +
+    "\nProgress: " + completed + "/" + rows.results.length + " tahap disetujui\n\n" +
+    lines.join("\n\n");
 }
 
 async function taskInfo(env, chatId, short) {
