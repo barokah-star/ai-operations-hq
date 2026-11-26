@@ -18,7 +18,7 @@ test("repair attempts are bounded to three", () => {
 });
 
 test("repair proposals do not claim that changes were applied", () => {
-  assert.match(source, /status: PROPOSED/);
+  assert.match(source, /Status: PROPOSED/);
   assert.match(source, /Belum ada perubahan yang dijalankan/);
 });
 
