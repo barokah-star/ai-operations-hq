@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getProductionStages, buildStageInstruction, formatPreviousStageContext } from "../src/production-workflow.js";
+import { getProductionStages, buildStageInstruction, formatPreviousStageContext, isProductionStageUnlocked } from "../src/production-workflow.js";
 
 test("PRB workflow has ordered strategy-to-QC stages", () => {
   const stages = getProductionStages("PRB");
@@ -108,4 +108,11 @@ test("workflow creation validates every required agent before inserting any task
     /Required production agent unavailable: qa-reviewer/
   );
   assert.equal(DB.statements.length, 0);
+});
+
+test("next production stage unlocks only after previous stage is Owner-approved COMPLETED", () => {
+  for (const status of ["CREATED", "READY", "IN_PROGRESS", "WAITING_INPUT", "REVISION", "FAILED", "CANCELLED"]) {
+    assert.equal(isProductionStageUnlocked(status), false, status + " must remain locked");
+  }
+  assert.equal(isProductionStageUnlocked("COMPLETED"), true);
 });
