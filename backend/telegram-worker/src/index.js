@@ -802,7 +802,7 @@ async function handleMessage(update, env) {
         const id = await createTask(env, chatId, workspace, args);
         await env.DB.prepare("UPDATE tasks SET title = ?, status = 'COMPLETED' WHERE id = ? AND owner_chat_id = ?").bind("PRODUCTION WORKFLOW · " + workspace, id, String(chatId)).run();
         const stages = await createProductionWorkflow(env, chatId, { id, workspace }, args);
-        reply = "🏭 PRODUCTION WORKFLOW DIBUAT\\nWorkspace: " + workspace + "\\nBrief: " + args.slice(0, 220) + "\\n\\n" + stages.map(x => x.order + ". [" + x.id.slice(0,8) + "] " + x.title + "\\n   Agent: " + x.agent + " · READY").join("\\n") + "\\n\\nAlur berurutan: selesaikan tahap, jalankan /review lalu /approve. Tahap berikutnya baru dapat dieksekusi setelah tahap sebelumnya disetujui.\\nAI inference tetap mengikuti provider dan cost gate.";
+        reply = "🏭 PRODUCTION WORKFLOW DIBUAT\nWorkspace: " + workspace + "\nBrief: " + args.slice(0, 220) + "\n\n" + stages.map(x => x.order + ". [" + x.id.slice(0,8) + "] " + x.title + "\n   Agent: " + x.agent + " · READY").join("\\n") + "\n\nAlur berurutan: selesaikan tahap, jalankan /review lalu /approve. Tahap berikutnya baru dapat dieksekusi setelah tahap sebelumnya disetujui.\nAI inference tetap mengikuti provider dan cost gate.";
         break;
       }
       case "/task":
