@@ -462,7 +462,7 @@ async function workEngineStatus(env) {
   const policy = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
   const paidAllowed = mode !== "paid" || Boolean(policy?.paid_execution_enabled && Number(policy?.monthly_budget_usd || 0) > 0);
   const armed = ready && modeAllowed && paidAllowed;
-  return "AI WORK ENGINE\\nProvider: " + provider + "\\nExecution mode: " + mode + "\\nBinding/API ready: " + (ready ? "YES" : "NO") + "\\nCost gate: " + (paidAllowed ? "OK" : "BLOCKED") + "\\nAI execution: " + (armed ? "ARMED" : "OFF / BLOCKED") + "\\n\\nCatatan: label cloudflare_free adalah pengaturan lokal, bukan jaminan gratis dari Cloudflare. Periksa plan, kuota, dan aturan overage akun sebelum mengaktifkan.";
+  return "AI WORK ENGINE\nProvider: " + provider + "\nExecution mode: " + mode + "\nBinding/API ready: " + (ready ? "YES" : "NO") + "\nCost gate: " + (paidAllowed ? "OK" : "BLOCKED") + "\nAI execution: " + (armed ? "ARMED" : "OFF / BLOCKED") + "\n\nCatatan: label cloudflare_free adalah pengaturan lokal, bukan jaminan gratis dari Cloudflare. Periksa plan, kuota, dan aturan overage akun sebelum mengaktifkan.";
 }
 
 async function executeTask(env, chatId, short) {
