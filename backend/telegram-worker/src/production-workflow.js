@@ -39,15 +39,16 @@ export function isProductionStageUnlocked(previousStageStatus) {
 
 export function formatPreviousStageContext(artifact) {
   if (!artifact || typeof artifact.content !== "string" || !artifact.content.trim()) return "";
-  return [
+  const prefix = [
     "PREVIOUS APPROVED STAGE ARTIFACT",
     "Artifact title: " + (artifact.title || "Untitled"),
     "This is the output of the immediately preceding workflow stage, which has passed Owner approval.",
     "Use it as the source of truth. Preserve decisions unless you identify a concrete conflict; flag conflicts instead of silently rewriting them.",
     "----- BEGIN PREVIOUS ARTIFACT -----",
-    artifact.content.slice(0, 7000),
-    "----- END PREVIOUS ARTIFACT -----",
   ].join("\n");
+  const suffix = "----- END PREVIOUS ARTIFACT -----";
+  const contentBudget = Math.max(0, 7200 - prefix.length - suffix.length - 2);
+  return prefix + "\n" + artifact.content.slice(0, contentBudget) + "\n" + suffix;
 }
 
 export async function createProductionWorkflow(env, chatId, parentId, brief) {
