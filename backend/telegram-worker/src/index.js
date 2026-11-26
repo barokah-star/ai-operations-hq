@@ -551,29 +551,39 @@ Task: ${task.instruction}`;
   const usage = data.usage || {};
   return { result, model, provider, inputTokens: usage.input_tokens ?? usage.prompt_tokens ?? null, outputTokens: usage.output_tokens ?? usage.completion_tokens ?? null };
 }
-async function workEngineStatus(env) {
-  const provider = (env.AI_PROVIDER || "belum dipilih").toLowerCase();
+function getProviderReadiness(env) {
+  const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const mode = (env.AI_EXECUTION_MODE || "disabled").toLowerCase();
   const cloudflare = provider === "cloudflare-workers-ai";
-  const ready = cloudflare ? Boolean(env.AI && env.AI_MODEL) : Boolean(env.AI_API_KEY && env.AI_MODEL);
+  const knownProvider = ["openai", "gemini-compatible", "groq-compatible", "cloudflare-workers-ai", "local-openai-compatible"].includes(provider);
+  const configured = knownProvider && (cloudflare
+    ? Boolean(env.AI && typeof env.AI.run === "function" && env.AI_MODEL)
+    : Boolean(env.AI_API_KEY && env.AI_MODEL && (provider === "openai" || env.AI_API_URL)));
   const modeAllowed = cloudflare ? mode === "cloudflare_free" : (mode === "free" || mode === "paid");
+  return { provider, mode, cloudflare, configured, modeAllowed };
+}
+
+async function workEngineStatus(env) {
+  const readiness = getProviderReadiness(env);
   const policy = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
-  const paidAllowed = mode !== "paid" || Boolean(policy?.paid_execution_enabled && Number(policy?.monthly_budget_usd || 0) > 0);
-  const armed = ready && modeAllowed && paidAllowed;
-  return "AI WORK ENGINE\nProvider: " + provider + "\nExecution mode: " + mode + "\nBinding/API ready: " + (ready ? "YES" : "NO") + "\nCost gate: " + (paidAllowed ? "OK" : "BLOCKED") + "\nAI execution: " + (armed ? "ARMED" : "OFF / BLOCKED") + "\n\nCatatan: label cloudflare_free adalah pengaturan lokal, bukan jaminan gratis dari Cloudflare. Periksa plan, kuota, dan aturan overage akun sebelum mengaktifkan.";
+  const paidAllowed = readiness.mode !== "paid" || Boolean(policy?.paid_execution_enabled && Number(policy?.monthly_budget_usd || 0) > 0);
+  const armed = readiness.configured && readiness.modeAllowed && paidAllowed;
+  return "AI WORK ENGINE\nProvider: " + readiness.provider + "\nExecution mode: " + readiness.mode + "\nBinding/API ready: " + (readiness.configured ? "YES" : "NO") + "\nMode gate: " + (readiness.modeAllowed ? "OK" : "BLOCKED") + "\nCost gate: " + (paidAllowed ? "OK" : "BLOCKED") + "\nAI execution: " + (armed ? "ARMED" : "OFF / BLOCKED") + "\n\nCatatan: label cloudflare_free adalah pengaturan lokal, bukan jaminan gratis dari Cloudflare. Periksa plan, kuota, dan aturan overage akun sebelum mengaktifkan.";
 }
 
 async function executeTask(env, chatId, short) {
-  const selectedProvider = (env.AI_PROVIDER || "openai").toLowerCase();
-  if (selectedProvider === "cloudflare-workers-ai" ? (!env.AI || !env.AI_MODEL) : (!env.AI_API_KEY || !env.AI_MODEL)) {
-    return "⚙️ Mesin AI belum siap. Binding/API belum tersedia. Tidak ada inference yang dipanggil.";
+  const readiness = getProviderReadiness(env);
+  const selectedProvider = readiness.provider;
+  const executionMode = readiness.mode;
+  if (!readiness.configured) {
+    return "⚙️ Mesin AI belum siap. Provider, model, kredensial, endpoint, atau binding belum lengkap. Tidak ada inference yang dipanggil.";
   }
 
   const policy = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
-  const executionMode = (env.AI_EXECUTION_MODE || "disabled").toLowerCase();
   if (executionMode === "paid" && (!policy?.paid_execution_enabled || Number(policy?.monthly_budget_usd || 0) <= 0)) return "COST CONTROLLER: eksekusi diblokir. Persetujuan berbayar belum aktif dan budget masih $0. Tidak ada API dipanggil.";
-  if (selectedProvider === "cloudflare-workers-ai" && executionMode !== "cloudflare_free") return "COST CONTROLLER: Workers AI hanya berjalan saat AI_EXECUTION_MODE=cloudflare_free. Tidak ada inference dijalankan.";
-  if (selectedProvider !== "cloudflare-workers-ai" && executionMode !== "free" && executionMode !== "paid") return "COST CONTROLLER: eksekusi AI masih OFF. Tidak ada API dipanggil.";
+  if (!readiness.modeAllowed) return selectedProvider === "cloudflare-workers-ai"
+    ? "COST CONTROLLER: Workers AI hanya berjalan saat AI_EXECUTION_MODE=cloudflare_free. Tidak ada inference dijalankan."
+    : "COST CONTROLLER: provider ini hanya berjalan saat AI_EXECUTION_MODE=free atau paid. Tidak ada API dipanggil.";
   const matches = await env.DB.prepare(
     "SELECT t.id, t.workspace, t.title, t.instruction, t.acceptance_criteria, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
   ).bind(String(chatId), `${short}%`).all();
@@ -649,11 +659,12 @@ async function budgetStatus(env) {
   return "COST POLICY\nPaid execution: " + (p?.paid_execution_enabled ? "ENABLED" : "DISABLED") + "\nBudget bulanan: $" + Number(p?.monthly_budget_usd || 0).toFixed(2) + " USD\nDefault: OFF dan $0. Perubahan memerlukan persetujuan Owner.";
 }
 async function providerStatus(env) {
-  const provider = (env.AI_PROVIDER || "openai").toLowerCase();
-  const cloudflare = provider === "cloudflare-workers-ai";
+  const readiness = getProviderReadiness(env);
+  const provider = readiness.provider;
+  const cloudflare = readiness.cloudflare;
   const model = env.AI_MODEL || "belum dipilih";
   const mode = cloudflare ? "native Workers AI binding" : (env.AI_API_MODE || "otomatis");
-  const configured = cloudflare ? Boolean(env.AI && typeof env.AI.run === "function") : Boolean(env.AI_API_KEY && env.AI_MODEL && (env.AI_API_URL || provider === "openai"));
+  const configured = readiness.configured;
   return [
     "🔌 AI PROVIDER STATUS",
     `Provider: ${provider}`,
