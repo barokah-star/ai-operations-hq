@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getProductionStages, buildStageInstruction } from "../src/production-workflow.js";
+import { getProductionStages, buildStageInstruction, formatPreviousStageContext } from "../src/production-workflow.js";
 
 test("PRB workflow has ordered strategy-to-QC stages", () => {
   const stages = getProductionStages("PRB");
@@ -27,4 +27,27 @@ test("stage instruction includes brief, specialist, output, and truthful media b
 
 test("unsupported workspace is rejected", () => {
   assert.throws(() => getProductionStages("HQ"), /Unsupported production workspace/);
+});
+
+test("approved previous-stage artifact is formatted as explicit handoff context", () => {
+  const context = formatPreviousStageContext({
+    title: "Strategi konten",
+    content: "Target: siswa dan pekerja. Hook: potong rapi sebelum sekolah.",
+  });
+  assert.match(context, /PREVIOUS APPROVED STAGE ARTIFACT/);
+  assert.match(context, /Strategi konten/);
+  assert.match(context, /Target: siswa dan pekerja/);
+  assert.match(context, /BEGIN PREVIOUS ARTIFACT/);
+  assert.match(context, /END PREVIOUS ARTIFACT/);
+});
+
+test("missing or empty previous-stage artifact produces no handoff context", () => {
+  assert.equal(formatPreviousStageContext(null), "");
+  assert.equal(formatPreviousStageContext({ title: "Empty", content: "  " }), "");
+});
+
+test("previous-stage artifact context is bounded to protect model input size", () => {
+  const context = formatPreviousStageContext({ title: "Large", content: "x".repeat(9000) });
+  assert.ok(context.length < 7200);
+  assert.ok(context.includes("x".repeat(7000)));
 });
