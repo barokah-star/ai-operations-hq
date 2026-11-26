@@ -762,7 +762,7 @@ async function handleMessage(update, env) {
         reply = args ? await archiveAgentMemory(env, chatId, args.split(/\s+/)[0]) : "Format: /forgetmemory <id>";
         break;
       case "/toolread": {
-        const parts = args.trim().split(/\\s+/);
+        const parts = args.trim().split(/\s+/);
         const taskId = parts.shift();
         const fields = parts.join(" ").split("|");
         if (!taskId || fields.length < 2) reply = "Format: /toolread <task-id> <github.read_file|task.list_artifacts|task.read_artifact | input>";
