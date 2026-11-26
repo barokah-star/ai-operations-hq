@@ -19,7 +19,7 @@ Cloudflare Worker gateway and task command center for AI Operations HQ.
 - `/task <instruction>`, `/tasks`, `/taskinfo <id>`, `/cancel <id>`
 - `/agents`, `/dispatch <id>`
 - `/execute <id>`, `/taskresult <id>`
-- `/provider`
+- `/provider`, `/providers`
 - `/prb <instruction>`, `/nara <instruction>`, `/report`
 
 ## Zero-cost-first policy
@@ -62,3 +62,14 @@ GitHub Actions applies D1 migrations, deploys the Worker, and configures only op
 - No automatic retries, autonomous spending, publishing, or destructive external actions.
 - Owner approval is required before enabling paid API use.
 
+
+## Provider registry
+
+The `/providers` command lists provider integration candidates and required API formats. The registry is informational: it does not assert that a provider is currently free, enabled, or available in every region. Confirm current provider terms and quotas before use.
+
+- OpenAI: Responses API adapter.
+- Gemini and Groq: OpenAI-compatible Chat Completions adapter, only where the provider documents compatibility.
+- Cloudflare Workers AI: requires a dedicated native adapter; not enabled by the current generic adapter.
+- Local models: require a reachable endpoint and compute owned/managed by the Owner.
+
+The Owner's zero-cost-first policy remains in force. No paid provider may be enabled without explicit budget approval.
