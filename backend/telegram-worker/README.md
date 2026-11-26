@@ -22,6 +22,7 @@ Cloudflare Worker gateway and task command center for AI Operations HQ.
 - `/remember <scope> <judul | informasi>`, `/memories <scope>`, `/forgetmemory <id>`
 - `/toolread <task-id> <tool | input>`, `/toolruns <task-id>`
 - `/subtask <parent-id> <instruksi>`, `/subtasks <parent-id>`, `/hqreport`
+- `/revisions <task-id>`
 - `/execute <id>`, `/taskresult <id>`
 - `/deliver <task-id> <title | content>`, `/artifacts <task-id>`, `/artifactget <task-id> <artifact-id>`
 - `/ghstatus`, `/ghdraft <task-id> <path | title | content>`
@@ -145,3 +146,7 @@ Migration `0012_task_dependencies.sql` records owner-scoped task dependencies. T
 The deterministic QC baseline verifies that a successful non-empty execution exists, acceptance criteria are recorded, and every stored task artifact's SHA-256 digest matches its content. A digest mismatch blocks review. A clean digest is only an integrity check, not proof that the deliverable satisfies the semantic acceptance criteria; the outcome remains `NEEDS_OWNER_REVIEW` until the Owner inspects it.
 
 `/hqreport` provides an owner-scoped operational snapshot: task counts by workspace/status, execution run counts, and the five most recently updated tasks. It does not expose other Telegram owners' tasks.
+
+## Revision lifecycle
+
+Migration `0013_task_revision_requests.sql` stores each Owner-requested revision as a numbered record with its reason and the preceding execution run. `/reject <task-id> <reason>` creates a new revision request and moves the task to `REVISION`. The next successful execution closes open revision records as `RESOLVED` and returns the task to `WAITING_INPUT` for a fresh Owner review. Use `/revisions <task-id>` to inspect the last ten revision requests. Revision history is retained rather than overwritten.
