@@ -43,7 +43,30 @@ def main():
     if "id" not in agent_cols:
         raise AssertionError("agents schema missing id")
 
-    print(f"Validated {len(files)} SQL migrations in order; {len(expected)} feature tables present.")
+    ddl = {
+        name: db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()[0].upper()
+        for name in expected
+    }
+    required_fragments = {
+        "agent_memory": ["WORKSPACE IN ('HQ', 'PRB', 'NARA')", "STATUS IN ('ACTIVE', 'ARCHIVED')"],
+        "task_dependencies": ["UNIQUE(PARENT_TASK_ID, CHILD_TASK_ID)", "CHECK(PARENT_TASK_ID <> CHILD_TASK_ID)"],
+        "task_revision_requests": ["UNIQUE(TASK_ID, REVISION_NUMBER)", "'OPEN','IN_PROGRESS','RESOLVED','CANCELLED'"],
+        "task_retry_attempts": ["UNIQUE(TASK_ID, ATTEMPT_NUMBER)", "'REQUESTED','SUCCEEDED','FAILED','BLOCKED','CANCELLED'"],
+        "task_artifacts": ["'DRAFT', 'APPROVED', 'SUPERSEDED'"],
+        "task_verifications": ["'PASS', 'FAIL', 'BLOCKED', 'NEEDS_OWNER_REVIEW'"],
+        "task_repair_attempts": ["ATTEMPT_NUMBER BETWEEN 1 AND 3"],
+    }
+    for table, fragments in required_fragments.items():
+        for fragment in fragments:
+            if fragment not in ddl[table]:
+                raise AssertionError(f"Missing constraint in {table}: {fragment}")
+
+    # Ensure all declared foreign keys resolve to existing parent tables/columns.
+    violations = list(db.execute("PRAGMA foreign_key_check"))
+    if violations:
+        raise AssertionError(f"Foreign-key violations in migrated schema: {violations}")
+
+    print(f"Validated {len(files)} SQL migrations in order; {len(expected)} feature tables and key constraints present.")
 
 if __name__ == "__main__":
     main()
