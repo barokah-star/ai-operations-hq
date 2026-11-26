@@ -3,7 +3,7 @@ import { executeOwnerReadTool, listOwnerToolRuns } from "./tool-registry.js";
 import { rememberAgent, listAgentMemory, archiveAgentMemory, getAgentMemoryContext } from "./agent-memory.js";
 import { githubDraftStatus, createGithubDraft } from "./github-drafts.js";
 import { getProductionSystemPrompt, getProductionPackageLabel } from "./content-production.js";
-import { createProductionWorkflow, formatPreviousStageContext } from "./production-workflow.js";
+import { createProductionWorkflow, formatPreviousStageContext, isProductionStageUnlocked } from "./production-workflow.js";
 
 const API = "https://api.telegram.org";
 
@@ -645,7 +645,7 @@ async function executeTask(env, chatId, short) {
   const dependency = await env.DB.prepare(
     "SELECT p.id, p.status, p.title FROM task_dependencies d JOIN tasks p ON p.id = d.parent_task_id WHERE d.child_task_id = ? AND d.owner_chat_id = ? LIMIT 1"
   ).bind(task.id, String(chatId)).first();
-  if (dependency && dependency.status !== "COMPLETED") {
+  if (dependency && !isProductionStageUnlocked(dependency.status)) {
     return "⛔ Tahap ini masih terkunci. Selesaikan dan setujui tahap sebelumnya [" + dependency.id.slice(0,8) + "] terlebih dahulu. Status: " + dependency.status;
   }
 
