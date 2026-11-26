@@ -185,3 +185,48 @@ test("Owner approval requires a fresh QC review linked to the latest successful 
   assert.match(fn, /status = 'WAITING_INPUT' RETURNING id/);
   assert.match(fn, /WHERE id = \? AND owner_chat_id = \?/);
 });
+
+test("shared AI engine serves role-based agents through one provider adapter", () => {
+  const providerStart = source.indexOf("async function callAIProvider");
+  const readinessStart = source.indexOf("function getProviderReadiness");
+  const executeStart = source.indexOf("async function executeTask");
+  assert.ok(providerStart >= 0 && readinessStart > providerStart && executeStart > readinessStart);
+  const provider = source.slice(providerStart, readinessStart);
+  const execute = source.slice(executeStart, source.indexOf("\nasync function", executeStart + 20));
+  assert.match(provider, /task\.agent_name/);
+  assert.match(provider, /task\.role/);
+  assert.match(provider, /task\.description/);
+  assert.match(provider, /task\.workspace/);
+  assert.match(provider, /task\.memory_context/);
+  assert.match(execute, /getAgentMemoryContext/);
+  assert.match(execute, /callAIProvider\(env, task\)/);
+  assert.match(provider, /You have no external tools in this run/);
+});
+
+test("disabled AI execution blocks inference before creating a run or calling a provider", () => {
+  const start = source.indexOf("async function executeTask");
+  const end = source.indexOf("\nasync function", start + 20);
+  assert.ok(start >= 0 && end > start);
+  const fn = source.slice(start, end);
+  assert.match(fn, /if \(!readiness\.configured\)/);
+  assert.match(fn, /if \(!readiness\.modeAllowed\)/);
+  assert.ok(fn.indexOf("if (!readiness.modeAllowed)") < fn.indexOf("INSERT INTO task_runs"));
+  assert.ok(fn.indexOf("if (!readiness.modeAllowed)") < fn.indexOf("callAIProvider(env, task)"));
+});
+
+test("provider adapter has no silent paid-provider fallback", () => {
+  const start = source.indexOf("async function callAIProvider");
+  const end = source.indexOf("\nfunction getProviderReadiness", start);
+  const fn = source.slice(start, end);
+  assert.match(fn, /const provider = \(env\.AI_PROVIDER \|\| "openai"\)\.toLowerCase\(\)/);
+  assert.doesNotMatch(fn, /catch[\s\S]{0,250}(?:openai|paid fallback)/i);
+  assert.match(source, /AI_EXECUTION_MODE \|\| "disabled"/);
+});
+
+test("planning budget ceiling is not silently treated as provider-side billing cap", async () => {
+  const plan = await readFile(new URL("../../../architecture/AI_WORKFORCE_ZERO_COST_ROLLOUT.md", import.meta.url), "utf8");
+  assert.match(plan, /IDR 100,000 per month/);
+  assert.match(plan, /not a provider-side spending cap/i);
+  assert.match(plan, /Paid execution policy: OFF/);
+  assert.match(plan, /NULL\/unpriced usage as zero cost/);
+});
