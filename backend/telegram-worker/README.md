@@ -21,7 +21,7 @@ Cloudflare Worker gateway and task command center for AI Operations HQ.
 - `/work <instruction>`, `/workprb <instruction>`, `/worknara <instruction>`, `/workstatus`
 - `/remember <scope> <judul | informasi>`, `/memories <scope>`, `/forgetmemory <id>`
 - `/toolread <task-id> <tool | input>`, `/toolruns <task-id>`
-- `/subtask <parent-id> <instruksi>`, `/subtasks <parent-id>`
+- `/subtask <parent-id> <instruksi>`, `/subtasks <parent-id>`, `/hqreport`
 - `/execute <id>`, `/taskresult <id>`
 - `/deliver <task-id> <title | content>`, `/artifacts <task-id>`, `/artifactget <task-id> <artifact-id>`
 - `/ghstatus`, `/ghdraft <task-id> <path | title | content>`
@@ -139,3 +139,9 @@ This is the first safe tool-registry layer, not yet autonomous model tool-callin
 ## Parent-child task orchestration
 
 Migration `0012_task_dependencies.sql` records owner-scoped task dependencies. The Owner can create a child task under a parent with `/subtask <parent-id> <instruction>`, dispatch it independently, and inspect progress with `/subtasks <parent-id>`. Parent approval is blocked while any child remains outside `COMPLETED`. Child tasks inherit the parent's workspace and remain independently assigned/reviewed. This is explicit owner-directed decomposition; automatic model-generated delegation is not enabled yet.
+
+## QC integrity and owner operations report
+
+The deterministic QC baseline verifies that a successful non-empty execution exists, acceptance criteria are recorded, and every stored task artifact's SHA-256 digest matches its content. A digest mismatch blocks review. A clean digest is only an integrity check, not proof that the deliverable satisfies the semantic acceptance criteria; the outcome remains `NEEDS_OWNER_REVIEW` until the Owner inspects it.
+
+`/hqreport` provides an owner-scoped operational snapshot: task counts by workspace/status, execution run counts, and the five most recently updated tasks. It does not expose other Telegram owners' tasks.
