@@ -71,7 +71,7 @@ The `/providers` command lists provider integration candidates and required API 
 
 - OpenAI: Responses API adapter.
 - Gemini and Groq: OpenAI-compatible Chat Completions adapter, only where the provider documents compatibility.
-- Cloudflare Workers AI: requires a dedicated native adapter; not enabled by the current generic adapter.
+- Cloudflare Workers AI: native `env.AI.run()` adapter is included; inference remains disabled until explicitly configured.
 - Local models: require a reachable endpoint and compute owned/managed by the Owner.
 
 The Owner's zero-cost-first policy remains in force. No paid provider may be enabled without explicit budget approval.
@@ -99,3 +99,16 @@ A successful draft PR is not approved work. The Owner must review and merge it m
 `/work`, `/workprb`, and `/worknara` create a task, route it to the matching specialist, and attempt execution in one workflow. Execution remains OFF unless an explicit provider mode is configured. `/workstatus` reports readiness without running inference.
 
 An optional native Cloudflare Workers AI binding (`env.AI`) is configured in Wrangler. Select `AI_PROVIDER=cloudflare-workers-ai`, set `AI_EXECUTION_MODE=cloudflare_free`, and optionally set `AI_MODEL`; the default model is `@cf/google/gemma-4-26b-a4b-it`. This mode is intentionally not enabled by deployment. Cloudflare documents a 10,000-Neuron/day free allocation. On Workers Paid, usage beyond this allocation is billable, so confirm the account plan and monitor usage before enabling. Do not activate this mode until the Owner confirms the account is on Workers Free or explicitly accepts the billing exposure. Official references: https://developers.cloudflare.com/workers-ai/configuration/bindings/ and https://developers.cloudflare.com/workers-ai/platform/pricing/.
+
+## Specialist memory ledger
+
+Migration `0010_agent_memory.sql` creates owner-scoped, workspace-scoped agent memory and an audit-event table. The Telegram commands are:
+- `/remember <scope> <judul | informasi>`: explicitly store a durable note for hq, prb, nara, research, or engineering.
+- `/memories <scope>`: list active notes for that scope.
+- `/forgetmemory <id>`: archive an active note without erasing its audit trail.
+
+At execution time, only active memory owned by the requesting Telegram owner and relevant to the task's workspace/specialist, plus HQ orchestrator memory, is injected into the agent context. Retrieval is bounded to 12 records and 6,000 characters. Credentials and sensitive personal data must not be stored.
+
+## Agent output persistence
+
+Every successful model execution stores the returned text as a DRAFT artifact with a SHA-256 digest and `created_by=AGENT`. It remains linked to the task and does not approve or complete the task. The Telegram response includes the artifact short ID.
