@@ -133,3 +133,17 @@ test("revision requests are durable, numbered, owner-scoped and resolved after r
   assert.match(helper, /async function revisionHistory/);
   assert.match(helper, /case "\/revisions"/);
 });
+
+test("explicit retries are owner-scoped, audited and capped at three attempts", async () => {
+  const helper = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../migrations/0014_task_retry_attempts.sql", import.meta.url), "utf8");
+  assert.match(migration, /owner_chat_id TEXT NOT NULL/);
+  assert.match(migration, /UNIQUE\(task_id, attempt_number\)/);
+  assert.match(migration, /'BLOCKED'/);
+  assert.match(helper, /async function retryTask/);
+  assert.match(helper, /attempt > 3/);
+  assert.match(helper, /OWNER_RETRY_REQUESTED/);
+  assert.match(helper, /async function retryHistory/);
+  assert.match(helper, /case "\/retry"/);
+  assert.match(helper, /case "\/retrylog"/);
+});
