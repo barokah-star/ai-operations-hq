@@ -633,7 +633,7 @@ async function executeTask(env, chatId, short) {
     ? "COST CONTROLLER: Workers AI hanya berjalan saat AI_EXECUTION_MODE=cloudflare_free. Tidak ada inference dijalankan."
     : "COST CONTROLLER: provider ini hanya berjalan saat AI_EXECUTION_MODE=free atau paid. Tidak ada API dipanggil.";
   const matches = await env.DB.prepare(
-    "SELECT t.id, t.workspace, t.title, t.instruction, t.acceptance_criteria, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
+    "SELECT t.id, t.workspace, t.title, t.instruction, t.acceptance_criteria, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description, a.status AS agent_status FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
   ).bind(String(chatId), `${short}%`).all();
 
   if (!matches.results?.length) return "Tugas tidak ditemukan. Gunakan /tasks.";
@@ -641,6 +641,9 @@ async function executeTask(env, chatId, short) {
   const task = matches.results[0];
   if (!["READY", "REVISION"].includes(task.status) || !task.assigned_agent_id) {
     return "Tugas belum siap dieksekusi. Jalankan /dispatch <id> terlebih dahulu.";
+  }
+  if (task.agent_status !== "ACTIVE") {
+    return "⛔ Agent yang ditugaskan sedang tidak aktif atau tidak ditemukan. Tidak ada inference dijalankan.";
   }
   const dependency = await env.DB.prepare(
     "SELECT p.id, p.status, p.title FROM task_dependencies d JOIN tasks p ON p.id = d.parent_task_id WHERE d.child_task_id = ? AND d.owner_chat_id = ? LIMIT 1"
@@ -661,12 +664,20 @@ async function executeTask(env, chatId, short) {
   const runId = crypto.randomUUID();
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const model = env.AI_MODEL;
-  await env.DB.prepare(
-    "INSERT INTO task_runs (id, task_id, agent_id, status, provider, model) VALUES (?, ?, ?, 'RUNNING', ?, ?)"
-  ).bind(runId, task.id, task.assigned_agent_id, provider, model).run();
-  await env.DB.prepare(
-    "UPDATE tasks SET status = 'IN_PROGRESS', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
-  ).bind(task.id).run();
+  const claimed = await env.DB.prepare(
+    "UPDATE tasks SET status = 'IN_PROGRESS', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_chat_id = ? AND status IN ('READY', 'REVISION') RETURNING id"
+  ).bind(task.id, String(chatId)).first();
+  if (!claimed) return "⛔ Task baru saja diambil proses lain atau statusnya berubah. Tidak ada eksekusi duplikat dijalankan.";
+  try {
+    await env.DB.prepare(
+      "INSERT INTO task_runs (id, task_id, agent_id, status, provider, model) VALUES (?, ?, ?, 'RUNNING', ?, ?)"
+    ).bind(runId, task.id, task.assigned_agent_id, provider, model).run();
+  } catch (error) {
+    await env.DB.prepare(
+      "UPDATE tasks SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'IN_PROGRESS'"
+    ).bind(task.status, task.id).run();
+    throw error;
+  }
   await env.DB.prepare(
     "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_STARTED', ?, ?)"
   ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; provider=${provider}; model=${model}`).run();
