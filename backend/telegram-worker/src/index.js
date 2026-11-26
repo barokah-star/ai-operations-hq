@@ -85,6 +85,9 @@ function helpText() {
     "/cost - Laporan penggunaan AI",
     "/budget - Status batas biaya AI",
     "/taskresult <id> - Lihat hasil eksekusi terakhir",
+    "/deliver <id> <judul | isi> - Simpan hasil kerja sebagai artefak draft",
+    "/artifacts <id> - Lihat artefak tugas",
+    "/artifactget <id> <artifact_id> - Ambil isi artefak",
     "/taskinfo <id> - Detail tugas",
     "/cancel <id> - Batalkan tugas",
     "/prb <instruksi> - Buat tugas workspace PRB",
@@ -567,6 +570,69 @@ async function taskResult(env, chatId, short) {
     : `EKSEKUSI: ${runs.status}\n${runs.error_message || "Belum ada hasil."}`;
 }
 
+async function deliverArtifact(env, chatId, input) {
+  const parts = input.trim().split(/\s+/);
+  const short = parts.shift();
+  const payload = parts.join(" ").trim();
+  const separator = payload.indexOf("|");
+  if (!short || separator < 1) return "Format: /deliver <id> <judul | isi>";
+  const title = payload.slice(0, separator).trim();
+  const content = payload.slice(separator + 1).trim();
+  if (!title || !content) return "Judul dan isi artefak wajib diisi.";
+  if (title.length > 160 || content.length > 7000) return "Batas: judul 160 karakter, isi 7.000 karakter.";
+  const rows = await env.DB.prepare(
+    "SELECT id, workspace, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID tugas terlalu pendek dan cocok dengan beberapa tugas.";
+  const task = rows.results[0];
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+  const hash = [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, "0")).join("");
+  const id = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO task_artifacts (id, task_id, title, content, content_sha256, created_by) VALUES (?, ?, ?, ?, ?, 'OWNER')"
+  ).bind(id, task.id, title, content, hash).run();
+  await env.DB.prepare(
+    "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'ARTIFACT_DRAFT_STORED', 'OWNER', ?)"
+  ).bind(crypto.randomUUID(), task.id, "artifact=" + id + "; sha256=" + hash).run();
+  return "📄 Artefak draft tersimpan.\nTugas: " + shortId(task.id) + " (" + task.workspace + ")\nArtefak: " + shortId(id) + "\nJudul: " + title + "\nStatus: DRAFT\nSHA-256: " + hash + "\n\nArtefak belum disetujui atau dinyatakan selesai. Gunakan /artifacts " + shortId(task.id) + " untuk melihat daftar.";
+}
+
+async function listArtifacts(env, chatId, short) {
+  const rows = await env.DB.prepare(
+    "SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID tugas terlalu pendek dan cocok dengan beberapa tugas.";
+  const taskId = rows.results[0].id;
+  const artifacts = await env.DB.prepare(
+    "SELECT id, title, status, created_at, content_sha256 FROM task_artifacts WHERE task_id = ? ORDER BY created_at DESC LIMIT 10"
+  ).bind(taskId).all();
+  if (!artifacts.results?.length) return "Belum ada artefak untuk tugas " + shortId(taskId) + ".";
+  return "📚 ARTEFAK TUGAS " + shortId(taskId) + "\n\n" + artifacts.results.map(a =>
+    shortId(a.id) + " · " + a.status + "\n" + a.title + "\nSHA-256: " + a.content_sha256.slice(0, 16) + "…"
+  ).join("\n\n");
+}
+
+async function getArtifact(env, chatId, input) {
+  const parts = input.trim().split(/\s+/);
+  const taskShort = parts.shift();
+  const artifactShort = parts.shift();
+  if (!taskShort || !artifactShort) return "Format: /artifactget <id_tugas> <id_artefak>";
+  const tasks = await env.DB.prepare(
+    "SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), taskShort + "%").all();
+  if (!tasks.results?.length) return "Tugas tidak ditemukan.";
+  if (tasks.results.length > 1) return "ID tugas terlalu pendek dan cocok dengan beberapa tugas.";
+  const rows = await env.DB.prepare(
+    "SELECT id, title, content, status, content_sha256 FROM task_artifacts WHERE task_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(tasks.results[0].id, artifactShort + "%").all();
+  if (!rows.results?.length) return "Artefak tidak ditemukan pada tugas tersebut.";
+  if (rows.results.length > 1) return "ID artefak terlalu pendek dan cocok dengan beberapa artefak.";
+  const a = rows.results[0];
+  return "📄 " + a.title + "\nStatus: " + a.status + "\nSHA-256: " + a.content_sha256 + "\n\n" + a.content.slice(0, 3500);
+}
+
 async function handleMessage(update, env) {
   const message = update.message;
   if (!message?.chat?.id) return;
@@ -667,6 +733,15 @@ async function handleMessage(update, env) {
         break;
       case "/taskresult":
         reply = args ? await taskResult(env, chatId, args.split(/\s+/)[0]) : "Format: /taskresult <id>";
+        break;
+      case "/deliver":
+        reply = args ? await deliverArtifact(env, chatId, args) : "Format: /deliver <id> <judul | isi>";
+        break;
+      case "/artifacts":
+        reply = args ? await listArtifacts(env, chatId, args.split(/\s+/)[0]) : "Format: /artifacts <id>";
+        break;
+      case "/artifactget":
+        reply = args ? await getArtifact(env, chatId, args) : "Format: /artifactget <id_tugas> <id_artefak>";
         break;
       case "/taskinfo":
         reply = args ? await taskInfo(env, chatId, args.split(/\s+/)[0]) : "Format: /taskinfo <id>";
