@@ -2,6 +2,7 @@ import { createSubtask, listSubtasks } from "./task-dependencies.js";
 import { executeOwnerReadTool, listOwnerToolRuns } from "./tool-registry.js";
 import { rememberAgent, listAgentMemory, archiveAgentMemory, getAgentMemoryContext } from "./agent-memory.js";
 import { githubDraftStatus, createGithubDraft } from "./github-drafts.js";
+import { getProductionSystemPrompt, getProductionPackageLabel } from "./content-production.js";
 
 const API = "https://api.telegram.org";
 
@@ -513,7 +514,7 @@ async function dispatchTask(env, chatId, short) {
 async function callAIProvider(env, task) {
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const model = env.AI_MODEL;
-  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.`;
+  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.\\n\\nDeliverable type: ${getProductionPackageLabel(task.workspace)}\\n\\n${getProductionSystemPrompt(task.workspace)}`;
   let criteria = [];
   try { criteria = task.acceptance_criteria ? JSON.parse(task.acceptance_criteria) : []; } catch {}
   const user = `Workspace: ${task.workspace}
