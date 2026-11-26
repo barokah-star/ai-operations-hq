@@ -32,3 +32,31 @@ export function buildStageInstruction(workspace, brief, stage) {
     "Return a self-contained stage deliverable in Indonesian. End with handoff notes for the next stage.",
   ].join("\n");
 }
+
+export async function createProductionWorkflow(env, chatId, parentId, brief) {
+  const stages = getProductionStages(parentId.workspace);
+  const owner = String(chatId);
+  let previousId = parentId.id;
+  const created = [];
+  for (const stage of stages) {
+    const agent = await env.DB.prepare(
+      "SELECT id FROM agents WHERE id = ? AND status = 'ACTIVE'"
+    ).bind(stage.agent).first();
+    if (!agent) throw new Error("Required production agent unavailable: " + stage.agent);
+    const id = crypto.randomUUID();
+    const instruction = buildStageInstruction(parentId.workspace, brief, stage);
+    const title = stage.order + ". " + stage.title + " · " + String(brief).replace(/\\s+/g, " ").slice(0, 48);
+    await env.DB.prepare(
+      "INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id, assigned_agent_id, status) VALUES (?, ?, ?, ?, ?, ?, 'READY')"
+    ).bind(id, parentId.workspace, title, instruction, owner, agent.id).run();
+    await env.DB.prepare(
+      "INSERT INTO task_dependencies (id, owner_chat_id, parent_task_id, child_task_id) VALUES (?, ?, ?, ?)"
+    ).bind(crypto.randomUUID(), owner, previousId, id).run();
+    await env.DB.prepare(
+      "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'PRODUCTION_STAGE_CREATED', 'SYSTEM', ?)"
+    ).bind(crypto.randomUUID(), id, JSON.stringify({ workflow_parent: parentId.id, stage: stage.key, order: stage.order, agent: agent.id })).run();
+    created.push({ id, ...stage });
+    previousId = id;
+  }
+  return created;
+}
