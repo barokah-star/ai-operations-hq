@@ -1,3 +1,4 @@
+import { executeOwnerReadTool } from "./tool-registry.js";
 import { rememberAgent, listAgentMemory, archiveAgentMemory, getAgentMemoryContext } from "./agent-memory.js";
 import { githubDraftStatus, createGithubDraft } from "./github-drafts.js";
 
@@ -77,6 +78,7 @@ function helpText() {
     "/remember <scope> <judul | informasi> - Simpan memori agent",
     "/memories <scope> - Lihat memori agent",
     "/forgetmemory <id> - Arsipkan memori agent",
+    "/toolread <task-id> <tool | input> - Jalankan tool baca yang diizinkan",
     "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
     "/review <id> - Jalankan pemeriksaan QC dasar",
     "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
@@ -759,6 +761,14 @@ async function handleMessage(update, env) {
       case "/forgetmemory":
         reply = args ? await archiveAgentMemory(env, chatId, args.split(/\s+/)[0]) : "Format: /forgetmemory <id>";
         break;
+      case "/toolread": {
+        const parts = args.trim().split(/\\s+/);
+        const taskId = parts.shift();
+        const fields = parts.join(" ").split("|");
+        if (!taskId || fields.length < 2) reply = "Format: /toolread <task-id> <github.read_file|task.list_artifacts|task.read_artifact | input>";
+        else reply = await executeOwnerReadTool(env, chatId, taskId, fields.shift().trim(), fields.join("|").trim());
+        break;
+      }
       case "/provider":
         reply = await providerStatus(env);
         break;
