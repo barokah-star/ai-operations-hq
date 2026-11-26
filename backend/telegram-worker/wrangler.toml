@@ -10,3 +10,7 @@ database_id = "a138bef5-06e6-44b4-a9e7-f987f026dffd"
 [vars]
 # OWNER_CHAT_ID may be configured as a Worker secret/variable.
 # Keep BOT_TOKEN and WEBHOOK_SECRET as Worker secrets, never in this file.
+
+# Optional inference binding. No model runs unless AI_EXECUTION_MODE is explicitly enabled.
+[ai]
+binding = "AI"
