@@ -31,3 +31,5 @@ jobs:
       - run: node --check src/tool-registry.js
       - run: node --check src/task-dependencies.js
       - run: node --check src/content-production.js
+
+      - run: node --check src/production-workflow.js
