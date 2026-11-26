@@ -312,7 +312,7 @@ async function executeTask(env, chatId, short) {
 async function costReport(env) {
   const x = await env.DB.prepare("SELECT COUNT(*) AS calls, COALESCE(SUM(input_tokens),0) AS input_tokens, COALESCE(SUM(output_tokens),0) AS output_tokens, COALESCE(SUM(estimated_cost_usd),0) AS cost_usd FROM provider_usage WHERE created_at >= strftime('%Y-%m-01T00:00:00Z','now')").first();
   const p = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
-  return "AI COST REPORT (bulan berjalan)\\nPanggilan: " + (x?.calls || 0) + "\\nInput token: " + (x?.input_tokens || 0) + "\\nOutput token: " + (x?.output_tokens || 0) + "\\nBiaya tercatat: $" + Number(x?.cost_usd || 0).toFixed(4) + " USD\\nPaid execution: " + (p?.paid_execution_enabled ? "ENABLED" : "DISABLED") + "\\nBudget bulanan: $" + Number(p?.monthly_budget_usd || 0).toFixed(2) + " USD\\nCatatan: angka biaya hanya akurat jika tarif provider direkonsiliasi.");
+  return "AI COST REPORT (bulan berjalan)\\nPanggilan: " + (x?.calls || 0) + "\\nInput token: " + (x?.input_tokens || 0) + "\\nOutput token: " + (x?.output_tokens || 0) + "\\nBiaya tercatat: $" + Number(x?.cost_usd || 0).toFixed(4) + " USD\\nPaid execution: " + (p?.paid_execution_enabled ? "ENABLED" : "DISABLED") + "\\nBudget bulanan: $" + Number(p?.monthly_budget_usd || 0).toFixed(2) + " USD\\nCatatan: angka biaya hanya akurat jika tarif provider direkonsiliasi.";
 }
 async function budgetStatus(env) {
   const p = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
