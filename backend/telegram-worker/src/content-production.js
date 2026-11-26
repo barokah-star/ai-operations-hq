@@ -46,8 +46,8 @@ Keep the atmosphere unsettling and controlled. Prioritize original ideas over sh
 
 export function getProductionSystemPrompt(workspace) {
   const key = String(workspace || "HQ").toUpperCase();
-  if (key === "PRB") return SHARED_RULES + "\\n" + PRB;
-  if (key === "NARA") return SHARED_RULES + "\\n" + NARA;
+  if (key === "PRB") return SHARED_RULES + "\n" + PRB;
+  if (key === "NARA") return SHARED_RULES + "\n" + NARA;
   return SHARED_RULES + `
 WORKSPACE: AI OPERATIONS HQ
 Produce a clear execution brief with objective, scope, assumptions, ordered steps, deliverable format, risks, QC checks, and Owner approval gates.
