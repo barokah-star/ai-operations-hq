@@ -357,12 +357,12 @@ async function executeTask(env, chatId, short) {
       "INSERT INTO provider_usage (id, task_id, run_id, workspace, provider, model, input_tokens, output_tokens, estimated_cost_usd, usage_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'RECORDED')"
     ).bind(crypto.randomUUID(), task.id, runId, task.workspace, output.provider, output.model, output.inputTokens, output.outputTokens).run();
     await env.DB.prepare(
-      "UPDATE tasks SET status = 'COMPLETED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+      "UPDATE tasks SET status = 'WAITING_INPUT', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
     ).bind(task.id).run();
     await env.DB.prepare(
       "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_SUCCEEDED', ?, ?)"
     ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; provider=${output.provider}; model=${output.model}`).run();
-    return `✅ Tugas ${shortId(task.id)} selesai oleh ${task.agent_name}.\nProvider: ${output.provider}\nModel: ${output.model}\n\nHASIL:\n${output.result.slice(0, 3000)}`;
+    return `🟡 Eksekusi tugas ${shortId(task.id)} berhasil oleh ${task.agent_name}, tetapi menunggu pemeriksaan Owner.\nStatus: WAITING_INPUT\nProvider: ${output.provider}\nModel: ${output.model}\n\nHASIL:\n${output.result.slice(0, 3000)}\n\nJalankan /criteria dan /review sebelum tugas dinyatakan selesai.`;
   } catch (error) {
     console.error("AI execution failed:", error);
     const message = String(error?.message || error).slice(0, 900);
