@@ -51,11 +51,16 @@ export async function createProductionWorkflow(env, chatId, parentId, brief) {
   const owner = String(chatId);
   let previousId = parentId.id;
   const created = [];
+  const agents = new Map();
   for (const stage of stages) {
     const agent = await env.DB.prepare(
       "SELECT id FROM agents WHERE id = ? AND status = 'ACTIVE'"
     ).bind(stage.agent).first();
     if (!agent) throw new Error("Required production agent unavailable: " + stage.agent);
+    agents.set(stage.agent, agent);
+  }
+  for (const stage of stages) {
+    const agent = agents.get(stage.agent);
     const id = crypto.randomUUID();
     const instruction = buildStageInstruction(parentId.workspace, brief, stage);
     const title = stage.order + ". " + stage.title + " · " + String(brief).replace(/\s+/g, " ").slice(0, 48);
