@@ -54,8 +54,6 @@ export function formatPreviousStageContext(artifact) {
 export async function createProductionWorkflow(env, chatId, parentId, brief) {
   const stages = getProductionStages(parentId.workspace);
   const owner = String(chatId);
-  let previousId = parentId.id;
-  const created = [];
   const agents = new Map();
   for (const stage of stages) {
     const agent = await env.DB.prepare(
@@ -64,22 +62,33 @@ export async function createProductionWorkflow(env, chatId, parentId, brief) {
     if (!agent) throw new Error("Required production agent unavailable: " + stage.agent);
     agents.set(stage.agent, agent);
   }
+
+  // D1 batch commits all statements atomically.
+  const statements = [
+    env.DB.prepare("UPDATE tasks SET title = ?, status = 'COMPLETED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_chat_id = ? AND workspace = ? AND status = 'CREATED'")
+      .bind("PRODUCTION WORKFLOW · " + parentId.workspace, parentId.id, owner, parentId.workspace),
+  ];
+  let previousId = parentId.id;
+  const created = [];
   for (const stage of stages) {
     const agent = agents.get(stage.agent);
     const id = crypto.randomUUID();
     const instruction = buildStageInstruction(parentId.workspace, brief, stage);
     const title = stage.order + ". " + stage.title + " · " + String(brief).replace(/\s+/g, " ").slice(0, 48);
-    await env.DB.prepare(
-      "INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id, assigned_agent_id, acceptance_criteria, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'READY')"
-    ).bind(id, parentId.workspace, title, instruction, owner, agent.id, JSON.stringify(stage.criteria || [])).run();
-    await env.DB.prepare(
-      "INSERT INTO task_dependencies (id, owner_chat_id, parent_task_id, child_task_id) VALUES (?, ?, ?, ?)"
-    ).bind(crypto.randomUUID(), owner, previousId, id).run();
-    await env.DB.prepare(
-      "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'PRODUCTION_STAGE_CREATED', 'SYSTEM', ?)"
-    ).bind(crypto.randomUUID(), id, JSON.stringify({ workflow_parent: parentId.id, stage: stage.key, order: stage.order, agent: agent.id })).run();
+    statements.push(
+      env.DB.prepare("INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id, assigned_agent_id, acceptance_criteria, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'READY')")
+        .bind(id, parentId.workspace, title, instruction, owner, agent.id, JSON.stringify(stage.criteria || [])),
+      env.DB.prepare("INSERT INTO task_dependencies (id, owner_chat_id, parent_task_id, child_task_id) VALUES (?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), owner, previousId, id),
+      env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'PRODUCTION_STAGE_CREATED', 'SYSTEM', ?)")
+        .bind(crypto.randomUUID(), id, JSON.stringify({ workflow_parent: parentId.id, stage: stage.key, order: stage.order, agent: agent.id }))
+    );
     created.push({ id, ...stage });
     previousId = id;
+  }
+  const result = await env.DB.batch(statements);
+  if (!result?.length || result[0]?.meta?.changes === 0) {
+    throw new Error("Production workflow root task was not claimable; no workflow stages were committed.");
   }
   return created;
 }
