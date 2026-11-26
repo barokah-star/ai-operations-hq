@@ -130,7 +130,7 @@ async function taskInfo(env, chatId, short) {
 }
 
 async function setTaskCriteria(env, chatId, input) {
-  const parts = input.split(/\\s+/);
+  const parts = input.split(/\s+/);
   const short = parts.shift();
   const raw = parts.join(" ").trim();
   if (!short || !raw) return "Format: /criteria <id> <kriteria1 | kriteria2>";
@@ -151,7 +151,7 @@ async function setTaskCriteria(env, chatId, input) {
   await env.DB.prepare(
     "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'ACCEPTANCE_CRITERIA_SET', 'OWNER', ?)"
   ).bind(crypto.randomUUID(), task.id, JSON.stringify(criteria)).run();
-  return `📌 Kriteria penerimaan disimpan untuk tugas ${shortId(task.id)}:\\n` + criteria.map((x,i)=>`${i+1}. ${x}`).join("\\n") + "\\n\\nJalankan /review <id> setelah hasil tugas tersedia.";
+  return `📌 Kriteria penerimaan disimpan untuk tugas ${shortId(task.id)}:\n` + criteria.map((x,i)=>`${i+1}. ${x}`).join("\n") + "\n\nJalankan /review <id> setelah hasil tugas tersedia.";
 }
 
 async function reviewTask(env, chatId, short) {
@@ -184,14 +184,14 @@ async function reviewTask(env, chatId, short) {
   const reviewId = crypto.randomUUID();
   await env.DB.prepare(
     "INSERT INTO task_reviews (id, task_id, run_id, outcome, review_method, criteria_snapshot, evidence, reviewer) VALUES (?, ?, ?, ?, 'DETERMINISTIC_BASELINE', ?, ?, 'SYSTEM')"
-  ).bind(reviewId, task.id, run?.id || null, outcome, JSON.stringify(criteria), evidence.join("\\n")).run();
+  ).bind(reviewId, task.id, run?.id || null, outcome, JSON.stringify(criteria), evidence.join("\n")).run();
   await env.DB.prepare(
     "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'QC_REVIEW_RECORDED', 'SYSTEM', ?)"
   ).bind(crypto.randomUUID(), task.id, `review=${reviewId}; outcome=${outcome}`).run();
-  return `🔎 QC REVIEW ${shortId(task.id)}\\nOutcome: ${outcome}\\nMetode: deterministic baseline\\n\\n` +
-    (criteria.length ? "KRITERIA:\\n" + criteria.map((x,i)=>`${i+1}. ${x}`).join("\\n") + "\\n\\n" : "") +
-    "BUKTI:\\n" + evidence.map(x=>"• "+x).join("\\n") +
-    (outcome === "NEEDS_OWNER_REVIEW" ? "\\n\\nBelum PASS. Owner harus memeriksa hasil terhadap kriteria." : "");
+  return `🔎 QC REVIEW ${shortId(task.id)}\nOutcome: ${outcome}\nMetode: deterministic baseline\n\n` +
+    (criteria.length ? "KRITERIA:\n" + criteria.map((x,i)=>`${i+1}. ${x}`).join("\n") + "\n\n" : "") +
+    "BUKTI:\n" + evidence.map(x=>"• "+x).join("\n") +
+    (outcome === "NEEDS_OWNER_REVIEW" ? "\n\nBelum PASS. Owner harus memeriksa hasil terhadap kriteria." : "");
 }
 
 async function cancelTask(env, chatId, short) {
@@ -469,7 +469,7 @@ async function handleMessage(update, env) {
         reply = args ? await setTaskCriteria(env, chatId, args) : "Format: /criteria <id> <kriteria1 | kriteria2>";
         break;
       case "/review":
-        reply = args ? await reviewTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /review <id>";
+        reply = args ? await reviewTask(env, chatId, args.split(/\s+/)[0]) : "Format: /review <id>";
         break;
       case "/tasks":
         reply = await listTasks(env, chatId);
