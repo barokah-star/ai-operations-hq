@@ -859,7 +859,7 @@ async function handleMessage(update, env) {
       }
       case "/workprb":
       case "/worknara": {
-        if (!args) { reply = \`Format: \${command} <instruksi>\`; break; }
+        if (!args) { reply = `Format: ${command} <instruksi>`; break; }
         const workspace = command === "/workprb" ? "PRB" : "NARA";
         const id = await createTask(env, chatId, workspace, args);
         await env.DB.prepare("UPDATE tasks SET title = ?, status = 'COMPLETED' WHERE id = ? AND owner_chat_id = ?").bind("PRODUCTION WORKFLOW · " + workspace, id, String(chatId)).run();
