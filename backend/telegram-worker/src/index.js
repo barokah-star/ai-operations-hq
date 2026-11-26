@@ -59,9 +59,9 @@ const PROVIDER_CATALOG = [
 ];
 
 function providerCatalogText() {
-  return "🧭 AI PROVIDER REGISTRY\\n\\n" + PROVIDER_CATALOG.map((p, i) =>
-    `${i + 1}. ${p.label} [${p.id}]\\n   Format: ${p.apiMode}\\n   Endpoint: ${p.endpoint}\\n   ${p.notes}`
-  ).join("\\n\\n") + "\\n\\nCatatan: katalog ini adalah peta integrasi, bukan konfirmasi bahwa layanan sedang gratis atau sudah aktif. Periksa kuota dan ketentuan resmi sebelum mengaktifkan provider.";
+  return "🧭 AI PROVIDER REGISTRY\n\n" + PROVIDER_CATALOG.map((p, i) =>
+    `${i + 1}. ${p.label} [${p.id}]\n   Format: ${p.apiMode}\n   Endpoint: ${p.endpoint}\n   ${p.notes}`
+  ).join("\n\n") + "\n\nCatatan: katalog ini adalah peta integrasi, bukan konfirmasi bahwa layanan sedang gratis atau sudah aktif. Periksa kuota dan ketentuan resmi sebelum mengaktifkan provider.";
 }
 
 function helpText() {
@@ -442,9 +442,9 @@ async function verifyTask(env, chatId, short) {
     }
   }
   const id = crypto.randomUUID();
-  await env.DB.prepare("INSERT INTO task_verifications (id, task_id, repair_attempt_id, run_id, outcome, verification_method, evidence) VALUES (?, ?, ?, ?, ?, 'DETERMINISTIC_EVIDENCE_CHECK', ?)").bind(id, taskId, attempt?.id || null, runId, outcome, evidence.join("\\n")).run();
+  await env.DB.prepare("INSERT INTO task_verifications (id, task_id, repair_attempt_id, run_id, outcome, verification_method, evidence) VALUES (?, ?, ?, ?, ?, 'DETERMINISTIC_EVIDENCE_CHECK', ?)").bind(id, taskId, attempt?.id || null, runId, outcome, evidence.join("\n")).run();
   await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'VERIFICATION_RECORDED', 'SYSTEM', ?)").bind(crypto.randomUUID(), taskId, "verification=" + id + "; outcome=" + outcome).run();
-  return "🔬 VERIFICATION " + shortId(taskId) + "\\nOutcome: " + outcome + "\\nMetode: pemeriksaan bukti deterministik\\n\\n" + evidence.map(x => "• " + x).join("\\n") + (outcome === "NEEDS_OWNER_REVIEW" ? "\\n\\nBelum PASS. Owner harus menilai hasil terhadap kriteria penerimaan." : "");
+  return "🔬 VERIFICATION " + shortId(taskId) + "\nOutcome: " + outcome + "\nMetode: pemeriksaan bukti deterministik\n\n" + evidence.map(x => "• " + x).join("\n") + (outcome === "NEEDS_OWNER_REVIEW" ? "\n\nBelum PASS. Owner harus menilai hasil terhadap kriteria penerimaan." : "");
 }
 
 async function verificationLog(env, chatId, short) {
@@ -453,7 +453,7 @@ async function verificationLog(env, chatId, short) {
   if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
   const logs = await env.DB.prepare("SELECT outcome, verification_method, evidence, created_at FROM task_verifications WHERE task_id = ? ORDER BY created_at DESC LIMIT 10").bind(rows.results[0].id).all();
   if (!logs.results?.length) return "Belum ada riwayat verifikasi.";
-  return "🧪 VERIFICATION LOG " + shortId(rows.results[0].id) + "\\n\\n" + logs.results.map(x => x.outcome + " · " + x.created_at + "\\n" + x.evidence).join("\\n\\n");
+  return "🧪 VERIFICATION LOG " + shortId(rows.results[0].id) + "\n\n" + logs.results.map(x => x.outcome + " · " + x.created_at + "\n" + x.evidence).join("\n\n");
 }
 
 async function cancelTask(env, chatId, short) {
@@ -514,7 +514,7 @@ async function dispatchTask(env, chatId, short) {
 async function callAIProvider(env, task) {
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const model = env.AI_MODEL;
-  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.\\n\\nDeliverable type: ${getProductionPackageLabel(task.workspace)}\\n\\n${getProductionSystemPrompt(task.workspace)}`;
+  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.\n\nDeliverable type: ${getProductionPackageLabel(task.workspace)}\n\n${getProductionSystemPrompt(task.workspace)}`;
   let criteria = [];
   try { criteria = task.acceptance_criteria ? JSON.parse(task.acceptance_criteria) : []; } catch {}
   const user = `Workspace: ${task.workspace}
