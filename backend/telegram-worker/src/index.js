@@ -39,11 +39,11 @@ const PROVIDER_CATALOG = [
     notes: "OpenAI-compatible untuk model yang didukung. Free tier memiliki batas dan dapat berubah.",
   },
   {
-    id: "cloudflare-ai-compatible",
+    id: "cloudflare-workers-ai",
     label: "Cloudflare Workers AI",
-    apiMode: "Provider-specific",
-    endpoint: "Not wired in this adapter yet",
-    notes: "Integrasi native perlu adapter khusus dan pemeriksaan kuota akun.",
+    apiMode: "Native Workers AI binding",
+    endpoint: "env.AI.run(model, input)",
+    notes: "Adapter native tersedia; inference tetap OFF sampai mode cloudflare_free diaktifkan setelah plan dan billing diperiksa.",
   },
   {
     id: "local-openai-compatible",
@@ -499,13 +499,19 @@ async function executeTask(env, chatId, short) {
     await env.DB.prepare(
       "INSERT INTO provider_usage (id, task_id, run_id, workspace, provider, model, input_tokens, output_tokens, estimated_cost_usd, usage_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'RECORDED')"
     ).bind(crypto.randomUUID(), task.id, runId, task.workspace, output.provider, output.model, output.inputTokens, output.outputTokens).run();
+    const artifactContent = String(output.result || "").slice(0, 7000);
+    const artifactDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(artifactContent));
+    const artifactSha = [...new Uint8Array(artifactDigest)].map(x => x.toString(16).padStart(2, "0")).join("");
+    const artifactId = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO task_artifacts (id, task_id, title, content, content_sha256, created_by) VALUES (?, ?, ?, ?, ?, 'AGENT')").bind(artifactId, task.id, "AI output: " + task.title.slice(0, 130), artifactContent, artifactSha).run();
+    await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'AGENT_ARTIFACT_STORED', ?, ?)").bind(crypto.randomUUID(), task.id, task.agent_name, "artifact=" + artifactId + "; sha256=" + artifactSha).run();
     await env.DB.prepare(
       "UPDATE tasks SET status = 'WAITING_INPUT', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
     ).bind(task.id).run();
     await env.DB.prepare(
       "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_SUCCEEDED', ?, ?)"
     ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; provider=${output.provider}; model=${output.model}`).run();
-    return `🟡 Eksekusi tugas ${shortId(task.id)} berhasil oleh ${task.agent_name}, tetapi menunggu pemeriksaan Owner.\nStatus: WAITING_INPUT\nProvider: ${output.provider}\nModel: ${output.model}\n\nHASIL:\n${output.result.slice(0, 3000)}\n\nJalankan /criteria dan /review sebelum tugas dinyatakan selesai.`;
+    return `🟡 Eksekusi tugas ${shortId(task.id)} berhasil oleh ${task.agent_name}, tetapi menunggu pemeriksaan Owner.\nStatus: WAITING_INPUT\nProvider: ${output.provider}\nModel: ${output.model}\nArtifact: ${artifactId.slice(0, 8)}\n\nHASIL:\n${output.result.slice(0, 3000)}\n\nJalankan /criteria dan /review sebelum tugas dinyatakan selesai.`;
   } catch (error) {
     console.error("AI execution failed:", error);
     const message = String(error?.message || error).slice(0, 900);
