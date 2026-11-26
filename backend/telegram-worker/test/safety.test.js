@@ -121,3 +121,15 @@ test("HQ report is scoped to the Telegram owner", async () => {
   assert.match(helper, /WHERE owner_chat_id = \?/);
   assert.match(helper, /case "\/hqreport"/);
 });
+
+test("revision requests are durable, numbered, owner-scoped and resolved after re-execution", async () => {
+  const helper = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../migrations/0013_task_revision_requests.sql", import.meta.url), "utf8");
+  assert.match(migration, /owner_chat_id TEXT NOT NULL/);
+  assert.match(migration, /revision_number INTEGER NOT NULL/);
+  assert.match(migration, /UNIQUE\(task_id, revision_number\)/);
+  assert.match(helper, /INSERT INTO task_revision_requests/);
+  assert.match(helper, /UPDATE task_revision_requests SET status = 'RESOLVED'/);
+  assert.match(helper, /async function revisionHistory/);
+  assert.match(helper, /case "\/revisions"/);
+});
