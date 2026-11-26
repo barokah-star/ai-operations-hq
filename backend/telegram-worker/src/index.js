@@ -416,7 +416,7 @@ async function dispatchTask(env, chatId, short) {
 async function callAIProvider(env, task) {
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const model = env.AI_MODEL;
-  const system = \`You are \${task.agent_name}, role: \${task.role}. \${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.\`;
+  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.`;
   const user = `Workspace: ${task.workspace}\nRelevant owner-approved memory:\n${task.memory_context || "No stored memory."}\n\nTask: ${task.instruction}`;
 
   if (provider === "cloudflare-workers-ai") {
