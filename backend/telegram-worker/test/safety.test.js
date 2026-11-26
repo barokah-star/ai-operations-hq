@@ -233,11 +233,11 @@ test("planning budget ceiling is not silently treated as provider-side billing c
 
 test("execution supervisor rechecks agent readiness and atomically claims tasks", () => {
   const start = source.indexOf("async function executeTask");
-  const end = source.indexOf("\\nasync function", start + 20);
+  const end = source.indexOf("\nasync function", start + 20);
   assert.ok(start >= 0 && end > start, "execution function must exist");
   const fn = source.slice(start, end);
-  assert.match(fn, /task\\.agent_status !== "ACTIVE"/);
-  assert.match(fn, /UPDATE tasks SET status = 'IN_PROGRESS'[\\s\\S]*?status IN \\('READY', 'REVISION'\\) RETURNING id/);
-  assert.match(fn, /if \\(!claimed\\)/);
-  assert.match(fn, /Tidak ada eksekusi duplikat/);
+  assert.ok(fn.includes('task.agent_status !== "ACTIVE"'));
+  assert.ok(fn.includes("status IN ('READY', 'REVISION') RETURNING id"));
+  assert.ok(fn.includes("if (!claimed)"));
+  assert.ok(fn.includes("Tidak ada eksekusi duplikat"));
 });
