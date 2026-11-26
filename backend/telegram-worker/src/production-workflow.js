@@ -33,6 +33,19 @@ export function buildStageInstruction(workspace, brief, stage) {
   ].join("\n");
 }
 
+export function formatPreviousStageContext(artifact) {
+  if (!artifact || typeof artifact.content !== "string" || !artifact.content.trim()) return "";
+  return [
+    "PREVIOUS APPROVED STAGE ARTIFACT",
+    "Artifact title: " + (artifact.title || "Untitled"),
+    "This is the output of the immediately preceding workflow stage, which has passed Owner approval.",
+    "Use it as the source of truth. Preserve decisions unless you identify a concrete conflict; flag conflicts instead of silently rewriting them.",
+    "----- BEGIN PREVIOUS ARTIFACT -----",
+    artifact.content.slice(0, 7000),
+    "----- END PREVIOUS ARTIFACT -----",
+  ].join("\n");
+}
+
 export async function createProductionWorkflow(env, chatId, parentId, brief) {
   const stages = getProductionStages(parentId.workspace);
   const owner = String(chatId);
@@ -45,7 +58,7 @@ export async function createProductionWorkflow(env, chatId, parentId, brief) {
     if (!agent) throw new Error("Required production agent unavailable: " + stage.agent);
     const id = crypto.randomUUID();
     const instruction = buildStageInstruction(parentId.workspace, brief, stage);
-    const title = stage.order + ". " + stage.title + " · " + String(brief).replace(/\\s+/g, " ").slice(0, 48);
+    const title = stage.order + ". " + stage.title + " · " + String(brief).replace(/\s+/g, " ").slice(0, 48);
     await env.DB.prepare(
       "INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id, assigned_agent_id, status) VALUES (?, ?, ?, ?, ?, ?, 'READY')"
     ).bind(id, parentId.workspace, title, instruction, owner, agent.id).run();
