@@ -423,7 +423,7 @@ async function handleMessage(update, env) {
         reply = await budgetStatus(env);
         break;
       case "/taskresult":
-        reply = args ? await taskResult(env, chatId, args.split(/\\s+/)[0]) : "Format: /taskresult <id>";
+        reply = args ? await taskResult(env, chatId, args.split(/\s+/)[0]) : "Format: /taskresult <id>";
         break;
       case "/taskinfo":
         reply = args ? await taskInfo(env, chatId, args.split(/\s+/)[0]) : "Format: /taskinfo <id>";
