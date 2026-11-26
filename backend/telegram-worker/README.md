@@ -143,7 +143,7 @@ Migration `0012_task_dependencies.sql` records owner-scoped task dependencies. T
 
 ## QC integrity and owner operations report
 
-The deterministic QC baseline verifies that a successful non-empty execution exists, acceptance criteria are recorded, and every stored task artifact's SHA-256 digest matches its content. A digest mismatch blocks review. A clean digest is only an integrity check, not proof that the deliverable satisfies the semantic acceptance criteria; the outcome remains `NEEDS_OWNER_REVIEW` until the Owner inspects it.
+The deterministic QC baseline verifies that a successful non-empty execution exists, acceptance criteria are recorded, and every stored task artifact's SHA-256 digest matches its content. A digest mismatch blocks review. A clean digest is only an integrity check, not proof that the deliverable satisfies the semantic acceptance criteria; the outcome remains `NEEDS_OWNER_REVIEW` until the Owner inspects it. `/approve` additionally requires that the latest QC review references the latest successful run, preventing an old review from approving a newer revision or retry output.
 
 `/hqreport` provides an owner-scoped operational snapshot: task counts by workspace/status, execution run counts, and the five most recently updated tasks. It does not expose other Telegram owners' tasks.
 
@@ -153,4 +153,4 @@ Migration `0013_task_revision_requests.sql` stores each Owner-requested revision
 
 ## Bounded execution retry
 
-Migration `0014_task_retry_attempts.sql` stores Owner-requested retry attempts, their preceding run, timestamps and outcomes. `/retry <task-id>` is available only for tasks in `FAILED` or `REVISION` with an assigned specialist. It permits at most three explicit attempts per task and calls the existing bounded executor; it never loops automatically. If provider configuration or cost policy blocks execution before a run starts, the attempt is recorded as `BLOCKED`. Use `/retrylog <task-id>` to inspect the history. After three attempts, the task must be diagnosed and escalated to the Owner; no hidden retry or additional spend occurs.
+Migration `0014_task_retry_attempts.sql` stores Owner-requested retry attempts, their preceding run, timestamps and outcomes. `/retry <task-id>` is available only for tasks in `FAILED` or `REVISION` with an assigned specialist. It permits at most three explicit attempts per task and calls the existing bounded executor; it never loops automatically. If provider configuration or cost policy blocks execution before a run starts, the attempt is recorded as `BLOCKED` and the task is restored to its prior `FAILED` or `REVISION` state. A prior run is never mistaken for the result of the new attempt. Use `/retrylog <task-id>` to inspect the history. After three attempts, the task must be diagnosed and escalated to the Owner; no hidden retry or additional spend occurs.
