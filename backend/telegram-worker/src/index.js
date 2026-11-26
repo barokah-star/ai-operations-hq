@@ -776,6 +776,12 @@ async function handleMessage(update, env) {
       case "/toolruns":
         reply = args ? await listOwnerToolRuns(env, chatId, args.split(/\\s+/)[0]) : "Format: /toolruns <task-id>";
         break;
+      case "/subtask":
+        reply = args ? await createSubtask(env, chatId, args) : "Format: /subtask <parent-id> <instruksi>";
+        break;
+      case "/subtasks":
+        reply = args ? await listSubtasks(env, chatId, args.split(/\s+/)[0]) : "Format: /subtasks <parent-id>";
+        break;
       case "/provider":
         reply = await providerStatus(env);
         break;
