@@ -1,3 +1,4 @@
+import { createSubtask, listSubtasks } from "./task-dependencies.js";
 import { executeOwnerReadTool, listOwnerToolRuns } from "./tool-registry.js";
 import { rememberAgent, listAgentMemory, archiveAgentMemory, getAgentMemoryContext } from "./agent-memory.js";
 import { githubDraftStatus, createGithubDraft } from "./github-drafts.js";
@@ -80,6 +81,8 @@ function helpText() {
     "/forgetmemory <id> - Arsipkan memori agent",
     "/toolread <task-id> <tool | input> - Jalankan tool baca yang diizinkan",
     "/toolruns <task-id> - Lihat audit pemanggilan tool",
+    "/subtask <parent-id> <instruksi> - Buat pekerjaan turunan",
+    "/subtasks <parent-id> - Lihat pekerjaan turunan",
     "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
     "/review <id> - Jalankan pemeriksaan QC dasar",
     "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
