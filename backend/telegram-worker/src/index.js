@@ -3,7 +3,7 @@ import { executeOwnerReadTool, listOwnerToolRuns } from "./tool-registry.js";
 import { rememberAgent, listAgentMemory, archiveAgentMemory, getAgentMemoryContext } from "./agent-memory.js";
 import { githubDraftStatus, createGithubDraft } from "./github-drafts.js";
 import { getProductionSystemPrompt, getProductionPackageLabel } from "./content-production.js";
-import { createProductionWorkflow } from "./production-workflow.js";
+import { createProductionWorkflow, formatPreviousStageContext } from "./production-workflow.js";
 
 const API = "https://api.telegram.org";
 
@@ -525,7 +525,9 @@ ${criteria.length ? criteria.map((x, i) => (i + 1) + ". " + x).join("\n") : "Not
 Relevant owner-approved memory:
 ${task.memory_context || "No stored memory."}
 
-Task: ${task.instruction}`;
+${task.previous_stage_context || "No previous-stage artifact. This is the first stage or no approved artifact was found."}
+
+Task: ${task.instruction}
 
   if (provider === "cloudflare-workers-ai") {
     if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding env.AI tidak tersedia.");
@@ -611,6 +613,14 @@ async function executeTask(env, chatId, short) {
     return "⛔ Tahap ini masih terkunci. Selesaikan dan setujui tahap sebelumnya [" + dependency.id.slice(0,8) + "] terlebih dahulu. Status: " + dependency.status;
   }
 
+  if (dependency) {
+    const previousArtifact = await env.DB.prepare(
+      "SELECT a.title, a.content FROM task_artifacts a WHERE a.task_id = ? ORDER BY a.created_at DESC LIMIT 1"
+    ).bind(dependency.id).first();
+    task.previous_stage_context = formatPreviousStageContext(previousArtifact);
+  } else {
+    task.previous_stage_context = "";
+  }
   task.memory_context = await getAgentMemoryContext(env, chatId, task.workspace, task.assigned_agent_id);
   const runId = crypto.randomUUID();
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
