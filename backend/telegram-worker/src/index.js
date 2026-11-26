@@ -147,10 +147,15 @@ async function retryTask(env, chatId, short) {
   await env.DB.prepare("UPDATE tasks SET status = 'READY', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_chat_id = ?").bind(task.id, String(chatId)).run();
   await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'OWNER_RETRY_REQUESTED', 'OWNER', ?)").bind(crypto.randomUUID(), task.id, "attempt=" + attempt + "; retry=" + id).run();
   const result = await executeTask(env, chatId, task.id.slice(0,8));
-  const latest = await env.DB.prepare("SELECT status FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1").bind(task.id).first();
-  if (latest?.status === "SUCCEEDED") await env.DB.prepare("UPDATE task_retry_attempts SET status = 'SUCCEEDED' WHERE id = ?").bind(id).run();
-  else if (latest?.status === "FAILED") await env.DB.prepare("UPDATE task_retry_attempts SET status = 'FAILED' WHERE id = ?").bind(id).run();
-  else await env.DB.prepare("UPDATE task_retry_attempts SET status = 'BLOCKED' WHERE id = ?").bind(id).run();
+  const latest = await env.DB.prepare("SELECT id, status FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1").bind(task.id).first();
+  if (latest?.id && latest.id !== prior?.id && latest.status === "SUCCEEDED") {
+    await env.DB.prepare("UPDATE task_retry_attempts SET status = 'SUCCEEDED' WHERE id = ?").bind(id).run();
+  } else if (latest?.id && latest.id !== prior?.id && latest.status === "FAILED") {
+    await env.DB.prepare("UPDATE task_retry_attempts SET status = 'FAILED' WHERE id = ?").bind(id).run();
+  } else {
+    await env.DB.prepare("UPDATE task_retry_attempts SET status = 'BLOCKED' WHERE id = ?").bind(id).run();
+    await env.DB.prepare("UPDATE tasks SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_chat_id = ?").bind(task.status, task.id, String(chatId)).run();
+  }
   return "RETRY " + attempt + "/3\n" + result;
 }
 
