@@ -33,6 +33,10 @@ export function buildStageInstruction(workspace, brief, stage) {
   ].join("\n");
 }
 
+export function isProductionStageUnlocked(previousStageStatus) {
+  return previousStageStatus === "COMPLETED";
+}
+
 export function formatPreviousStageContext(artifact) {
   if (!artifact || typeof artifact.content !== "string" || !artifact.content.trim()) return "";
   return [
