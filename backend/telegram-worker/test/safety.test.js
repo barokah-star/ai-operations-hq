@@ -172,3 +172,16 @@ test("blocked retry does not mistake an earlier failed run for a new attempt", (
   assert.match(fn, /SET status = 'BLOCKED'/);
   assert.match(fn, /bind\(task\.status, task\.id, String\(chatId\)\)/);
 });
+
+
+test("Owner approval requires a fresh QC review linked to the latest successful run", () => {
+  const start = source.indexOf("async function approveTask");
+  const end = source.indexOf("\nasync function rejectTask", start);
+  assert.ok(start >= 0 && end > start, "approval function must exist");
+  const fn = source.slice(start, end);
+  assert.match(fn, /SELECT id, status, result FROM task_runs/);
+  assert.match(fn, /latestRun\.status !== "SUCCEEDED"/);
+  assert.match(fn, /review\.run_id !== latestRun\.id/);
+  assert.match(fn, /status = 'WAITING_INPUT' RETURNING id/);
+  assert.match(fn, /WHERE id = \? AND owner_chat_id = \?/);
+});
