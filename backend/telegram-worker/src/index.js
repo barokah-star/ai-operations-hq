@@ -27,6 +27,7 @@ function helpText() {
     "/agents - Lihat daftar AI Agent terdaftar",
     "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
     "/execute <id> - Jalankan tugas oleh Agent (butuh API AI)",
+    "/provider - Lihat konfigurasi provider AI (tanpa membuka secret)",
     "/taskresult <id> - Lihat hasil eksekusi terakhir",
     "/taskinfo <id> - Detail tugas",
     "/cancel <id> - Batalkan tugas",
@@ -134,9 +135,75 @@ async function dispatchTask(env, chatId, short) {
 }
 
 
+async function callAIProvider(env, task) {
+  const provider = (env.AI_PROVIDER || "openai").toLowerCase();
+  const mode = (env.AI_API_MODE || (provider === "openai" ? "responses" : "chat_completions")).toLowerCase();
+  const model = env.AI_MODEL;
+  const apiUrl = env.AI_API_URL || (provider === "openai"
+    ? "https://api.openai.com/v1/responses"
+    : "");
+  if (!apiUrl) throw new Error("AI_API_URL belum dikonfigurasi untuk provider ini.");
+
+  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Provide a useful deliverable and next steps. You have no external tools in this run.`;
+  const user = `Workspace: ${task.workspace}\nTask: ${task.instruction}`;
+  const body = mode === "responses"
+    ? {
+        model,
+        instructions: system,
+        input: [{ role: "user", content: user }],
+        max_output_tokens: 1200,
+        store: false,
+      }
+    : {
+        model,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        max_tokens: 1200,
+        temperature: 0.2,
+      };
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+  let response;
+  try {
+    response = await fetch(apiUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "authorization": `Bearer ${env.AI_API_KEY}`,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 700);
+    throw new Error(`AI provider HTTP ${response.status}: ${detail}`);
+  }
+  const data = await response.json();
+  const result = mode === "responses"
+    ? (data?.output_text || (data?.output || []).flatMap(item => item.content || []).filter(part => part.type === "output_text").map(part => part.text).join("\n"))
+    : data?.choices?.[0]?.message?.content;
+  if (typeof result !== "string" || !result.trim()) {
+    throw new Error("Provider returned no text result or used an unsupported response format.");
+  }
+  const usage = data.usage || {};
+  return {
+    result,
+    model,
+    provider,
+    inputTokens: usage.input_tokens ?? usage.prompt_tokens ?? null,
+    outputTokens: usage.output_tokens ?? usage.completion_tokens ?? null,
+  };
+}
+
 async function executeTask(env, chatId, short) {
   if (!env.AI_API_KEY || !env.AI_MODEL) {
-    return "⚙️ Mesin eksekusi sudah disiapkan, tetapi belum terhubung ke penyedia AI. API key dan nama model belum dikonfigurasi. Belum ada biaya API yang digunakan.";
+    return "⚙️ Mesin eksekusi siap, tetapi provider AI belum dikonfigurasi. Belum ada API yang dipanggil dan tidak ada biaya API. Kita tetap di mode Rp0 sampai Owner menyetujui upgrade.";
   }
 
   const matches = await env.DB.prepare(
@@ -151,9 +218,8 @@ async function executeTask(env, chatId, short) {
   }
 
   const runId = crypto.randomUUID();
+  const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const model = env.AI_MODEL;
-  const provider = env.AI_PROVIDER || "openai";
-  const apiUrl = env.AI_API_URL || "https://api.openai.com/v1/responses";
   await env.DB.prepare(
     "INSERT INTO task_runs (id, task_id, agent_id, status, provider, model) VALUES (?, ?, ?, 'RUNNING', ?, ?)"
   ).bind(runId, task.id, task.assigned_agent_id, provider, model).run();
@@ -162,56 +228,20 @@ async function executeTask(env, chatId, short) {
   ).bind(task.id).run();
   await env.DB.prepare(
     "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_STARTED', ?, ?)"
-  ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; model=${model}`).run();
+  ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; provider=${provider}; model=${model}`).run();
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 45000);
-    let response;
-    try {
-      response = await fetch(apiUrl, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "authorization": `Bearer ${env.AI_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model,
-          instructions: `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Provide a useful deliverable and next steps. You have no external tools in this run.`,
-          input: [
-            {
-              role: "user",
-              content: `Workspace: ${task.workspace}\\nTask: ${task.instruction}`,
-            },
-          ],
-          max_output_tokens: 1200,
-          store: false,
-        }),
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timeout);
-    }
-    if (!response.ok) {
-      const detail = (await response.text()).slice(0, 700);
-      throw new Error(`AI provider HTTP ${response.status}: ${detail}`);
-    }
-    const data = await response.json();
-    const resultText = data?.output_text || (data?.output || []).flatMap(item => item.content || []).filter(part => part.type === "output_text").map(part => part.text).join("\\n");
-    if (typeof resultText !== "string" || !resultText.trim()) {
-      throw new Error("Provider returned no text result.");
-    }
-    const usage = data.usage || {};
+    const output = await callAIProvider(env, task);
     await env.DB.prepare(
       "UPDATE task_runs SET status = 'SUCCEEDED', result = ?, input_tokens = ?, output_tokens = ?, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
-    ).bind(resultText, usage.input_tokens ?? null, usage.output_tokens ?? null, runId).run();
+    ).bind(output.result, output.inputTokens, output.outputTokens, runId).run();
     await env.DB.prepare(
       "UPDATE tasks SET status = 'COMPLETED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
     ).bind(task.id).run();
     await env.DB.prepare(
       "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_SUCCEEDED', ?, ?)"
-    ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}`).run();
-    return `✅ Tugas ${shortId(task.id)} selesai oleh ${task.agent_name}.\\nModel: ${model}\\n\\nHASIL:\\n${resultText.slice(0, 3000)}`;
+    ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; provider=${output.provider}; model=${output.model}`).run();
+    return `✅ Tugas ${shortId(task.id)} selesai oleh ${task.agent_name}.\nProvider: ${output.provider}\nModel: ${output.model}\n\nHASIL:\n${output.result.slice(0, 3000)}`;
   } catch (error) {
     console.error("AI execution failed:", error);
     const message = String(error?.message || error).slice(0, 900);
@@ -224,8 +254,23 @@ async function executeTask(env, chatId, short) {
     await env.DB.prepare(
       "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_FAILED', 'SYSTEM', ?)"
     ).bind(crypto.randomUUID(), task.id, `run=${runId}; ${message}`).run();
-    return `❌ Eksekusi gagal. Run: ${shortId(runId)}\\n${message}\\n\\nTugas ditandai FAILED; periksa konfigurasi provider atau coba setelah diperbaiki.`;
+    return `❌ Eksekusi gagal. Run: ${shortId(runId)}\n${message}\n\nTugas ditandai FAILED.`;
   }
+}
+
+async function providerStatus(env) {
+  const provider = env.AI_PROVIDER || "openai (default)";
+  const model = env.AI_MODEL || "belum dipilih";
+  const mode = env.AI_API_MODE || "otomatis";
+  const configured = Boolean(env.AI_API_KEY && env.AI_MODEL && (env.AI_API_URL || provider === "openai" || provider === "openai (default)"));
+  return [
+    "🔌 AI PROVIDER STATUS",
+    `Provider: ${provider}`,
+    `Model: ${model}`,
+    `API mode: ${mode}`,
+    `Credentials: ${configured ? "TERKONFIGURASI" : "BELUM TERKONFIGURASI"}`,
+    "Penggunaan API tetap nonaktif sampai Owner memasukkan kredensial dan menyetujui biaya.",
+  ].join("\n");
 }
 
 async function taskResult(env, chatId, short) {
@@ -301,6 +346,9 @@ async function handleMessage(update, env) {
         break;
       case "/execute":
         reply = args ? await executeTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /execute <id>";
+        break;
+      case "/provider":
+        reply = await providerStatus(env);
         break;
       case "/taskresult":
         reply = args ? await taskResult(env, chatId, args.split(/\\s+/)[0]) : "Format: /taskresult <id>";
