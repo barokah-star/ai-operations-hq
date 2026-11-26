@@ -22,7 +22,7 @@ Cloudflare Worker gateway and task command center for AI Operations HQ.
 - `/remember <scope> <judul | informasi>`, `/memories <scope>`, `/forgetmemory <id>`
 - `/toolread <task-id> <tool | input>`, `/toolruns <task-id>`
 - `/subtask <parent-id> <instruksi>`, `/subtasks <parent-id>`, `/hqreport`
-- `/revisions <task-id>`
+- `/revisions <task-id>`, `/retry <task-id>`, `/retrylog <task-id>`
 - `/execute <id>`, `/taskresult <id>`
 - `/deliver <task-id> <title | content>`, `/artifacts <task-id>`, `/artifactget <task-id> <artifact-id>`
 - `/ghstatus`, `/ghdraft <task-id> <path | title | content>`
@@ -150,3 +150,7 @@ The deterministic QC baseline verifies that a successful non-empty execution exi
 ## Revision lifecycle
 
 Migration `0013_task_revision_requests.sql` stores each Owner-requested revision as a numbered record with its reason and the preceding execution run. `/reject <task-id> <reason>` creates a new revision request and moves the task to `REVISION`. The next successful execution closes open revision records as `RESOLVED` and returns the task to `WAITING_INPUT` for a fresh Owner review. Use `/revisions <task-id>` to inspect the last ten revision requests. Revision history is retained rather than overwritten.
+
+## Bounded execution retry
+
+Migration `0014_task_retry_attempts.sql` stores Owner-requested retry attempts, their preceding run, timestamps and outcomes. `/retry <task-id>` is available only for tasks in `FAILED` or `REVISION` with an assigned specialist. It permits at most three explicit attempts per task and calls the existing bounded executor; it never loops automatically. If provider configuration or cost policy blocks execution before a run starts, the attempt is recorded as `BLOCKED`. Use `/retrylog <task-id>` to inspect the history. After three attempts, the task must be diagnosed and escalated to the Owner; no hidden retry or additional spend occurs.
