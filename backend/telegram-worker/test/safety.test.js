@@ -52,3 +52,16 @@ test("task artifacts are owner-scoped, bounded, hashed, and remain drafts", () =
   assert.match(artifactMigration, /status TEXT NOT NULL DEFAULT 'DRAFT'/);
   assert.match(artifactMigration, /content_sha256 TEXT NOT NULL/);
 });
+
+test("GitHub draft writer is restricted to workspace paths and draft PRs", async () => {
+  const module = await import("../src/github-drafts.js");
+  assert.equal(typeof module.createGithubDraft, "function");
+  assert.equal(typeof module.githubDraftStatus, "function");
+  const helper = await readFile(new URL("../src/github-drafts.js", import.meta.url), "utf8");
+  assert.match(helper, /workspaces\/prb\//);
+  assert.match(helper, /workspaces\/nara\//);
+  assert.match(helper, /artifacts\//);
+  assert.match(helper, /draft: true/);
+  assert.match(helper, /GITHUB_TOKEN/);
+  assert.doesNotMatch(helper, /force=true|deleteRef|mergePullRequest/);
+});
