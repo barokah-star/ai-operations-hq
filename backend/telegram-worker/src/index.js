@@ -185,7 +185,7 @@ async function handleMessage(update, env) {
         reply = await listAgents(env);
         break;
       case "/dispatch":
-        reply = args ? await dispatchTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /dispatch <id>";
+        reply = args ? await dispatchTask(env, chatId, args.split(/\s+/)[0]) : "Format: /dispatch <id>";
         break;
       case "/taskinfo":
         reply = args ? await taskInfo(env, chatId, args.split(/\s+/)[0]) : "Format: /taskinfo <id>";
