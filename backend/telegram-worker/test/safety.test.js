@@ -161,3 +161,14 @@ test("provider readiness requires a usable endpoint or native binding and a vali
   assert.match(source, /if \(!readiness\.modeAllowed\)/);
   assert.match(source, /Mode gate:/);
 });
+
+
+test("blocked retry does not mistake an earlier failed run for a new attempt", () => {
+  const start = source.indexOf("async function retryTask");
+  const end = source.indexOf("async function retryHistory", start);
+  assert.ok(start >= 0 && end > start, "retry function must exist");
+  const fn = source.slice(start, end);
+  assert.match(fn, /latest\.id !== prior\?\.id/);
+  assert.match(fn, /SET status = 'BLOCKED'/);
+  assert.match(fn, /bind\(task\.status, task\.id, String\(chatId\)\)/);
+});
