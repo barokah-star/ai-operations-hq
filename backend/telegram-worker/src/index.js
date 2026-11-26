@@ -86,6 +86,7 @@ function helpText() {
     "/hqreport - Ringkasan operasional HQ",
     "/revisions <task-id> - Lihat riwayat revisi",
     "/retry <task-id> - Retry eksplisit maksimal 3 kali",
+    "/retrylog <task-id> - Riwayat retry task",
     "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
     "/review <id> - Jalankan pemeriksaan QC dasar",
     "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
@@ -151,6 +152,15 @@ async function retryTask(env, chatId, short) {
   else if (latest?.status === "FAILED") await env.DB.prepare("UPDATE task_retry_attempts SET status = 'FAILED' WHERE id = ?").bind(id).run();
   else await env.DB.prepare("UPDATE task_retry_attempts SET status = 'BLOCKED' WHERE id = ?").bind(id).run();
   return "RETRY " + attempt + "/3\n" + result;
+}
+
+async function retryHistory(env, chatId, short) {
+  const tasks = await env.DB.prepare("SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+  if (!tasks.results?.length) return "Tugas tidak ditemukan.";
+  if (tasks.results.length > 1) return "ID tugas ambigu.";
+  const rows = await env.DB.prepare("SELECT attempt_number, reason, status, created_at FROM task_retry_attempts WHERE task_id = ? AND owner_chat_id = ? ORDER BY attempt_number DESC LIMIT 10").bind(tasks.results[0].id, String(chatId)).all();
+  if (!rows.results?.length) return "Belum ada riwayat retry.";
+  return "RETRY HISTORY " + tasks.results[0].id.slice(0,8) + "\n\n" + rows.results.map(x => "#" + x.attempt_number + "/3 · " + x.status + "\n" + x.reason + "\n" + x.created_at).join("\n\n");
 }
 
 async function revisionHistory(env, chatId, short) {
@@ -851,6 +861,9 @@ async function handleMessage(update, env) {
       }
       case "/toolruns":
         reply = args ? await listOwnerToolRuns(env, chatId, args.split(/\\s+/)[0]) : "Format: /toolruns <task-id>";
+        break;
+      case "/retrylog":
+        reply = args ? await retryHistory(env, chatId, args.split(/\\s+/)[0]) : "Format: /retrylog <task-id>";
         break;
       case "/retry":
         reply = args ? await retryTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /retry <task-id>";
