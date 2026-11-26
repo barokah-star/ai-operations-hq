@@ -1,3 +1,5 @@
+import { githubDraftStatus, createGithubDraft } from "./github-drafts.js";
+
 const API = "https://api.telegram.org";
 
 async function telegram(env, method, payload) {
@@ -88,6 +90,8 @@ function helpText() {
     "/deliver <id> <judul | isi> - Simpan hasil kerja sebagai artefak draft",
     "/artifacts <id> - Lihat artefak tugas",
     "/artifactget <id> <artifact_id> - Ambil isi artefak",
+    "/ghstatus - Status GitHub Draft Writer",
+    "/ghdraft <id> <path | judul | isi> - Buat draft Pull Request
     "/taskinfo <id> - Detail tugas",
     "/cancel <id> - Batalkan tugas",
     "/prb <instruksi> - Buat tugas workspace PRB",
@@ -743,6 +747,39 @@ async function handleMessage(update, env) {
       case "/artifactget":
         reply = args ? await getArtifact(env, chatId, args) : "Format: /artifactget <id_tugas> <id_artefak>";
         break;
+      case "/ghstatus":
+        reply = await githubDraftStatus(env);
+        break;
+      case "/ghdraft": {
+        const parts = args.trim().split(/\s+/);
+        const short = parts.shift();
+        const fields = parts.join(" ").split("|");
+        if (!short || fields.length < 3) {
+          reply = "Format: /ghdraft <id> <path | judul | isi>";
+          break;
+        }
+        const path = fields.shift().trim();
+        const title = fields.shift().trim();
+        const content = fields.join("|").trim();
+        const rows = await env.DB.prepare("SELECT id, workspace FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+        if (!rows.results?.length) {
+          reply = "Tugas tidak ditemukan.";
+          break;
+        }
+        if (rows.results.length > 1) {
+          reply = "ID tugas terlalu pendek dan cocok dengan beberapa tugas.";
+          break;
+        }
+        if (!env.GITHUB_TOKEN) {
+          reply = "GitHub Draft Writer belum aktif: GITHUB_TOKEN belum dikonfigurasi. Tidak ada perubahan ke GitHub.";
+          break;
+        }
+        const task = rows.results[0];
+        const result = await createGithubDraft(env, task, path, title, content);
+        await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'GITHUB_DRAFT_PR_CREATED', 'SYSTEM', ?)").bind(crypto.randomUUID(), task.id, JSON.stringify(result)).run();
+        reply = "DRAFT PULL REQUEST DIBUAT\nTask: " + task.id.slice(0, 8) + "\nBranch: " + result.branch + "\nFile: " + result.path + "\nPR: " + result.url + "\n\nBelum di-merge atau di-deploy. Owner harus review manual.";
+        break;
+      }
       case "/taskinfo":
         reply = args ? await taskInfo(env, chatId, args.split(/\s+/)[0]) : "Format: /taskinfo <id>";
         break;
