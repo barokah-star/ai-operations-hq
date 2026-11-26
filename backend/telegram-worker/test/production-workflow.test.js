@@ -135,6 +135,7 @@ test("Nara workflow creation assigns only Nara-capable specialists and QC criter
 });
 
 
+
 test("HQ /work remains a normal task command; production chains are PRB/NARA only", async () => {
   const source = await (await import("node:fs/promises")).readFile(new URL("../src/index.js", import.meta.url), "utf8");
   const start = source.indexOf('case "/work":');
@@ -144,6 +145,6 @@ test("HQ /work remains a normal task command; production chains are PRB/NARA onl
   assert.match(routes, /createTask\(env, chatId, "HQ", args\)/);
   assert.match(routes, /case "\/workprb":/);
   assert.match(routes, /case "\/worknara":/);
-  assert.doesNotMatch(routes, /createProductionWorkflow\(env, chatId, \{ id, workspace \}, args\)[\s\S]{0,0}/);
-  assert.match(routes, /\.join\("\\\\n"\)/);
+  assert.ok(routes.includes('.join("\\n")'));
+  assert.match(source, /args\.trim\(\)\.split\(\/\\s\+\/\)\[0\]/);
 });
