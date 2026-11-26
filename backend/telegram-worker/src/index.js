@@ -456,8 +456,13 @@ async function callAIProvider(env, task) {
 async function workEngineStatus(env) {
   const provider = (env.AI_PROVIDER || "belum dipilih").toLowerCase();
   const mode = (env.AI_EXECUTION_MODE || "disabled").toLowerCase();
-  const ready = provider === "cloudflare-workers-ai" ? Boolean(env.AI && env.AI_MODEL) : Boolean(env.AI_API_KEY && env.AI_MODEL);
-  return "AI WORK ENGINE\nProvider: " + provider + "\nExecution mode: " + mode + "\nBinding/API ready: " + (ready ? "YES" : "NO") + "\nAI execution: " + (ready && mode !== "disabled" ? "ARMED" : "OFF") + "\n\nWorkers AI memiliki free allocation 10.000 Neurons/hari. Pada Workers Paid, penggunaan di atas alokasi gratis dapat ditagihkan. Pastikan plan dan pemakaian sebelum mengaktifkan.";
+  const cloudflare = provider === "cloudflare-workers-ai";
+  const ready = cloudflare ? Boolean(env.AI && env.AI_MODEL) : Boolean(env.AI_API_KEY && env.AI_MODEL);
+  const modeAllowed = cloudflare ? mode === "cloudflare_free" : (mode === "free" || mode === "paid");
+  const policy = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
+  const paidAllowed = mode !== "paid" || Boolean(policy?.paid_execution_enabled && Number(policy?.monthly_budget_usd || 0) > 0);
+  const armed = ready && modeAllowed && paidAllowed;
+  return "AI WORK ENGINE\\nProvider: " + provider + "\\nExecution mode: " + mode + "\\nBinding/API ready: " + (ready ? "YES" : "NO") + "\\nCost gate: " + (paidAllowed ? "OK" : "BLOCKED") + "\\nAI execution: " + (armed ? "ARMED" : "OFF / BLOCKED") + "\\n\\nCatatan: label cloudflare_free adalah pengaturan lokal, bukan jaminan gratis dari Cloudflare. Periksa plan, kuota, dan aturan overage akun sebelum mengaktifkan.";
 }
 
 async function executeTask(env, chatId, short) {
