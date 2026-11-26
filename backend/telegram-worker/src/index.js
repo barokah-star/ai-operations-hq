@@ -72,6 +72,8 @@ function helpText() {
     "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
     "/reject <id> <alasan> - Kembalikan tugas untuk revisi",
     "/diagnose <id> - Analisis penyebab kegagalan terakhir",
+    "/repairplan <id> <diagnosis | tindakan> - Catat usulan perbaikan (maks. 3)",
+    "/repairlog <id> - Lihat riwayat usulan perbaikan",
     "/tasks - Lihat 10 tugas terbaru",
     "/agents - Lihat daftar AI Agent terdaftar",
     "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
@@ -262,6 +264,38 @@ async function diagnoseTask(env, chatId, short) {
   await env.DB.prepare("INSERT INTO task_incidents (id, task_id, run_id, category, suspected_cause, confidence, evidence, recommended_action) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(incidentId, task.id, run.id, diagnosis.category, diagnosis.cause, diagnosis.confidence, run.error_message.slice(0, 900), diagnosis.next).run();
   await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'ERROR_DIAGNOSED', 'SYSTEM', ?)").bind(crypto.randomUUID(), task.id, "incident=" + incidentId + "; category=" + diagnosis.category + "; confidence=" + diagnosis.confidence).run();
   return `🩺 ERROR ANALYSIS ${shortId(task.id)}\nKategori: ${diagnosis.category}\nKeyakinan: ${diagnosis.confidence}\nDugaan penyebab: ${diagnosis.cause}\n\nBukti tersimpan:\n${run.error_message.slice(0, 700)}\n\nLangkah berikutnya:\n${diagnosis.next}\n\nCatatan: ini klasifikasi berbasis pola error, bukan root-cause analysis AI dan belum menjalankan perbaikan.`;
+}
+
+
+async function createRepairPlan(env, chatId, input) {
+  const parts = input.trim().split(/\\s+/);
+  const short = parts.shift();
+  const detail = parts.join(" ").trim();
+  if (!short || !detail.includes("|")) return "Format: /repairplan <id> <diagnosis | tindakan perbaikan>";
+  const [diagnosis, action] = detail.split("|").map(x => x.trim());
+  if (!diagnosis || !action || diagnosis.length > 500 || action.length > 700) return "Diagnosis dan tindakan wajib diisi, maksimal 500 dan 700 karakter.";
+  const rows = await env.DB.prepare("SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const taskId = rows.results[0].id;
+  const incident = await env.DB.prepare("SELECT id, category, suspected_cause, recommended_action FROM task_incidents WHERE task_id = ? ORDER BY created_at DESC LIMIT 1").bind(taskId).first();
+  if (!incident) return "Belum ada diagnosis tersimpan. Jalankan /diagnose <id> terlebih dahulu.";
+  const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM task_repair_attempts WHERE task_id = ?").bind(taskId).first();
+  const attempt = Number(count?.total || 0) + 1;
+  if (attempt > 3) return "Batas maksimal 3 usulan/perjalanan perbaikan untuk tugas ini sudah tercapai. Eskalasi ke Owner diperlukan.";
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO task_repair_attempts (id, task_id, incident_id, attempt_number, diagnosis, proposed_action, status) VALUES (?, ?, ?, ?, ?, ?, 'PROPOSED')").bind(id, taskId, incident.id, attempt, diagnosis, action).run();
+  await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'REPAIR_PROPOSED', 'SYSTEM', ?)").bind(crypto.randomUUID(), taskId, "attempt=" + attempt + "; incident=" + incident.id).run();
+  return `🛠️ USULAN PERBAIKAN ${shortId(taskId)}\nPercobaan: ${attempt}/3\nDiagnosis: ${diagnosis}\nTindakan: ${action}\nStatus: PROPOSED\n\nBelum ada perubahan yang dijalankan. Ini hanya pencatatan rencana; eksekusi perbaikan dan verifikasi otomatis belum tersedia.`;
+}
+
+async function repairLog(env, chatId, short) {
+  const rows = await env.DB.prepare("SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const attempts = await env.DB.prepare("SELECT attempt_number, diagnosis, proposed_action, status, verification_evidence, created_at FROM task_repair_attempts WHERE task_id = ? ORDER BY attempt_number").bind(rows.results[0].id).all();
+  if (!attempts.results?.length) return "Belum ada usulan perbaikan untuk tugas ini.";
+  return "🧰 REPAIR LOG " + shortId(rows.results[0].id) + "\n\n" + attempts.results.map(x => `Percobaan ${x.attempt_number}/3 · ${x.status}\nDiagnosis: ${x.diagnosis}\nTindakan: ${x.proposed_action}${x.verification_evidence ? "\nVerifikasi: " + x.verification_evidence : ""}`).join("\n\n");
 }
 
 async function cancelTask(env, chatId, short) {
@@ -549,6 +583,12 @@ async function handleMessage(update, env) {
         break;
       case "/diagnose":
         reply = args ? await diagnoseTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /diagnose <id>";
+        break;
+      case "/repairplan":
+        reply = args ? await createRepairPlan(env, chatId, args) : "Format: /repairplan <id> <diagnosis | tindakan>";
+        break;
+      case "/repairlog":
+        reply = args ? await repairLog(env, chatId, args.split(/\\s+/)[0]) : "Format: /repairlog <id>";
         break;
       case "/tasks":
         reply = await listTasks(env, chatId);
