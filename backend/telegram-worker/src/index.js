@@ -85,6 +85,7 @@ function helpText() {
     "/subtasks <parent-id> - Lihat pekerjaan turunan",
     "/hqreport - Ringkasan operasional HQ",
     "/revisions <task-id> - Lihat riwayat revisi",
+    "/retry <task-id> - Retry eksplisit maksimal 3 kali",
     "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
     "/review <id> - Jalankan pemeriksaan QC dasar",
     "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
@@ -127,6 +128,28 @@ async function createTask(env, chatId, workspace, instruction) {
     "INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id) VALUES (?, ?, ?, ?, ?)"
   ).bind(id, workspace, title, instruction, String(chatId)).run();
   return id;
+}
+
+async function retryTask(env, chatId, short) {
+  const rows = await env.DB.prepare("SELECT id, status, assigned_agent_id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID tugas ambigu.";
+  const task = rows.results[0];
+  if (!["FAILED", "REVISION"].includes(task.status)) return "Retry hanya tersedia untuk task FAILED atau REVISION.";
+  if (!task.assigned_agent_id) return "Task belum memiliki agent. Jalankan /dispatch terlebih dahulu.";
+  const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM task_retry_attempts WHERE task_id = ?").bind(task.id).first();
+  const attempt = Number(total?.n || 0) + 1;
+  if (attempt > 3) return "Batas 3 retry eksplisit tercapai. Perlu diagnosis dan keputusan Owner sebelum langkah berikutnya.";
+  const prior = await env.DB.prepare("SELECT id FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1").bind(task.id).first();
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO task_retry_attempts (id, task_id, owner_chat_id, attempt_number, prior_run_id, reason) VALUES (?, ?, ?, ?, ?, ?)").bind(id, task.id, String(chatId), attempt, prior?.id || null, "Owner meminta retry eksplisit").run();
+  await env.DB.prepare("UPDATE tasks SET status = 'READY', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_chat_id = ?").bind(task.id, String(chatId)).run();
+  await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'OWNER_RETRY_REQUESTED', 'OWNER', ?)").bind(crypto.randomUUID(), task.id, "attempt=" + attempt + "; retry=" + id).run();
+  const result = await executeTask(env, chatId, task.id.slice(0,8));
+  const latest = await env.DB.prepare("SELECT status FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1").bind(task.id).first();
+  if (latest?.status === "SUCCEEDED") await env.DB.prepare("UPDATE task_retry_attempts SET status = 'SUCCEEDED' WHERE id = ?").bind(id).run();
+  else if (latest?.status === "FAILED") await env.DB.prepare("UPDATE task_retry_attempts SET status = 'FAILED' WHERE id = ?").bind(id).run();
+  return "RETRY " + attempt + "/3\n" + result;
 }
 
 async function revisionHistory(env, chatId, short) {
@@ -582,6 +605,7 @@ async function executeTask(env, chatId, short) {
     await env.DB.prepare(
       "UPDATE tasks SET status = 'WAITING_INPUT', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
     ).bind(task.id).run();
+    await env.DB.prepare("UPDATE task_retry_attempts SET status = 'SUCCEEDED' WHERE task_id = ? AND status = 'REQUESTED'").bind(task.id).run();
     await env.DB.prepare("UPDATE task_revision_requests SET status = 'RESOLVED', resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE task_id = ? AND status IN ('OPEN','IN_PROGRESS')").bind(task.id).run();
     await env.DB.prepare(
       "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_SUCCEEDED', ?, ?)"
@@ -596,6 +620,7 @@ async function executeTask(env, chatId, short) {
     await env.DB.prepare(
       "UPDATE tasks SET status = 'FAILED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
     ).bind(task.id).run();
+    await env.DB.prepare("UPDATE task_retry_attempts SET status = 'FAILED' WHERE task_id = ? AND status = 'REQUESTED'").bind(task.id).run();
     await env.DB.prepare(
       "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_FAILED', 'SYSTEM', ?)"
     ).bind(crypto.randomUUID(), task.id, `run=${runId}; ${message}`).run();
@@ -825,6 +850,9 @@ async function handleMessage(update, env) {
       }
       case "/toolruns":
         reply = args ? await listOwnerToolRuns(env, chatId, args.split(/\\s+/)[0]) : "Format: /toolruns <task-id>";
+        break;
+      case "/retry":
+        reply = args ? await retryTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /retry <task-id>";
         break;
       case "/revisions":
         reply = args ? await revisionHistory(env, chatId, args.split(/\s+/)[0]) : "Format: /revisions <task-id>";
