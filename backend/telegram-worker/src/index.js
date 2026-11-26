@@ -1,4 +1,4 @@
-import { executeOwnerReadTool } from "./tool-registry.js";
+import { executeOwnerReadTool, listOwnerToolRuns } from "./tool-registry.js";
 import { rememberAgent, listAgentMemory, archiveAgentMemory, getAgentMemoryContext } from "./agent-memory.js";
 import { githubDraftStatus, createGithubDraft } from "./github-drafts.js";
 
@@ -79,6 +79,7 @@ function helpText() {
     "/memories <scope> - Lihat memori agent",
     "/forgetmemory <id> - Arsipkan memori agent",
     "/toolread <task-id> <tool | input> - Jalankan tool baca yang diizinkan",
+    "/toolruns <task-id> - Lihat audit pemanggilan tool
     "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
     "/review <id> - Jalankan pemeriksaan QC dasar",
     "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
@@ -769,6 +770,9 @@ async function handleMessage(update, env) {
         else reply = await executeOwnerReadTool(env, chatId, taskId, fields.shift().trim(), fields.join("|").trim());
         break;
       }
+      case "/toolruns":
+        reply = args ? await listOwnerToolRuns(env, chatId, args.split(/\\s+/)[0]) : "Format: /toolruns <task-id>";
+        break;
       case "/provider":
         reply = await providerStatus(env);
         break;
