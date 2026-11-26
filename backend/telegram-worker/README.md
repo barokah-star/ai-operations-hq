@@ -20,7 +20,7 @@ Cloudflare Worker gateway and task command center for AI Operations HQ.
 - `/agents`, `/dispatch <id>`
 - `/work <instruction>`, `/workprb <instruction>`, `/worknara <instruction>`, `/workstatus`
 - `/remember <scope> <judul | informasi>`, `/memories <scope>`, `/forgetmemory <id>`
-- `/toolread <task-id> <tool | input>`
+- `/toolread <task-id> <tool | input>`, `/toolruns <task-id>`
 - `/execute <id>`, `/taskresult <id>`
 - `/deliver <task-id> <title | content>`, `/artifacts <task-id>`, `/artifactget <task-id> <artifact-id>`
 - `/ghstatus`, `/ghdraft <task-id> <path | title | content>`
@@ -131,6 +131,6 @@ Migration `0011_agent_tool_runs.sql` adds an audit ledger for tool invocations. 
 - `task.list_artifacts`: lists artifacts attached to the task.
 - `task.read_artifact`: reads one artifact attached to that task, capped at 3,500 characters.
 
-The owner invokes these tools with `/toolread <task-id> <tool-name | input>`. Every call is scoped to a task owned by the Telegram caller and recorded in `agent_tool_runs` and `task_events`. Unknown tools are blocked. No write, merge, deploy, publication, customer messaging, billing or destructive action is exposed through this registry.
+The owner invokes these tools with `/toolread <task-id> <tool-name | input>`. Every call is scoped to a task owned by the Telegram caller and recorded in `agent_tool_runs` and `task_events`. Use `/toolruns <task-id>` to inspect recent invocation outcomes. Unknown tools are blocked. No write, merge, deploy, publication, customer messaging, billing or destructive action is exposed through this registry.
 
 This is the first safe tool-registry layer, not yet autonomous model tool-calling. The current model adapter still returns text and does not execute model-originated tool calls. Autonomous tool selection and multi-step tool loops remain future implementation work and must preserve the same allowlists and approval gates.
