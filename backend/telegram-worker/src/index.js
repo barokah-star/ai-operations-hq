@@ -152,8 +152,8 @@ async function executeTask(env, chatId, short) {
 
   const runId = crypto.randomUUID();
   const model = env.AI_MODEL;
-  const provider = env.AI_PROVIDER || "openai-compatible";
-  const apiUrl = env.AI_API_URL || "https://api.openai.com/v1/chat/completions";
+  const provider = env.AI_PROVIDER || "openai";
+  const apiUrl = env.AI_API_URL || "https://api.openai.com/v1/responses";
   await env.DB.prepare(
     "INSERT INTO task_runs (id, task_id, agent_id, status, provider, model) VALUES (?, ?, ?, 'RUNNING', ?, ?)"
   ).bind(runId, task.id, task.assigned_agent_id, provider, model).run();
@@ -177,18 +177,15 @@ async function executeTask(env, chatId, short) {
         },
         body: JSON.stringify({
           model,
-          messages: [
-            {
-              role: "system",
-              content: `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Provide a useful deliverable and next steps. You have no external tools in this run.`,
-            },
+          instructions: `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Provide a useful deliverable and next steps. You have no external tools in this run.`,
+          input: [
             {
               role: "user",
               content: `Workspace: ${task.workspace}\\nTask: ${task.instruction}`,
             },
           ],
-          temperature: 0.2,
-          max_tokens: 1200,
+          max_output_tokens: 1200,
+          store: false,
         }),
         signal: controller.signal,
       });
@@ -200,14 +197,14 @@ async function executeTask(env, chatId, short) {
       throw new Error(`AI provider HTTP ${response.status}: ${detail}`);
     }
     const data = await response.json();
-    const resultText = data?.choices?.[0]?.message?.content;
+    const resultText = data?.output_text || (data?.output || []).flatMap(item => item.content || []).filter(part => part.type === "output_text").map(part => part.text).join("\\n");
     if (typeof resultText !== "string" || !resultText.trim()) {
       throw new Error("Provider returned no text result.");
     }
     const usage = data.usage || {};
     await env.DB.prepare(
       "UPDATE task_runs SET status = 'SUCCEEDED', result = ?, input_tokens = ?, output_tokens = ?, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
-    ).bind(resultText, usage.prompt_tokens ?? null, usage.completion_tokens ?? null, runId).run();
+    ).bind(resultText, usage.input_tokens ?? null, usage.output_tokens ?? null, runId).run();
     await env.DB.prepare(
       "UPDATE tasks SET status = 'COMPLETED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
     ).bind(task.id).run();
