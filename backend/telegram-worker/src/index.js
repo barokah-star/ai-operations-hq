@@ -417,7 +417,7 @@ async function callAIProvider(env, task) {
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const model = env.AI_MODEL || (provider === "cloudflare-workers-ai" ? "@cf/google/gemma-4-26b-a4b-it" : "");
   const system = \`You are \${task.agent_name}, role: \${task.role}. \${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.\`;
-  const user = \`Workspace: \${task.workspace}\nTask: \${task.instruction}\`;
+  const user = `Workspace: ${task.workspace}\nRelevant owner-approved memory:\n${task.memory_context || "No stored memory."}\n\nTask: ${task.instruction}`;
 
   if (provider === "cloudflare-workers-ai") {
     if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding env.AI tidak tersedia.");
