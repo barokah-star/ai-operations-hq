@@ -90,9 +90,9 @@ test("agent memory is owner-scoped, workspace-scoped, bounded, and auditable", a
 test("read-only tool registry enforces task ownership and path allowlists", async () => {
   const tools = await readFile(new URL("../src/tool-registry.js", import.meta.url), "utf8");
   assert.match(tools, /owner_chat_id = \?/);
-  assert.match(tools, /workspaces\\/prb\\//);
-  assert.match(tools, /workspaces\\/nara\\//);
-  assert.match(tools, /artifacts\\//);
+  assert.ok(tools.includes("workspaces/prb/") && tools.includes("workspaces/nara/"));
+  assert.ok(tools.includes("workspaces/prb/") && tools.includes("workspaces/nara/"));
+  assert.ok(tools.includes("artifacts/"));
   assert.match(tools, /Tool is not in the read-only allowlist/);
   assert.match(tools, /agent_tool_runs/);
   assert.match(tools, /MAX_FILE_CHARS = 8000/);
