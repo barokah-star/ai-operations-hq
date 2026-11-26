@@ -79,7 +79,7 @@ function helpText() {
     "/memories <scope> - Lihat memori agent",
     "/forgetmemory <id> - Arsipkan memori agent",
     "/toolread <task-id> <tool | input> - Jalankan tool baca yang diizinkan",
-    "/toolruns <task-id> - Lihat audit pemanggilan tool
+    "/toolruns <task-id> - Lihat audit pemanggilan tool",
     "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
     "/review <id> - Jalankan pemeriksaan QC dasar",
     "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
