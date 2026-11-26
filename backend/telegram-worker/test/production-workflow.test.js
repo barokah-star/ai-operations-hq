@@ -116,3 +116,20 @@ test("next production stage unlocks only after previous stage is Owner-approved 
   }
   assert.equal(isProductionStageUnlocked("COMPLETED"), true);
 });
+
+test("Nara workflow creation assigns only Nara-capable specialists and QC criteria", async () => {
+  const { createProductionWorkflow } = await import("../src/production-workflow.js");
+  const DB = createMockDb();
+  const created = await createProductionWorkflow(
+    { DB },
+    67890,
+    { id: "nara-root", workspace: "NARA" },
+    "Episode horor Gerbang Tak Bernama"
+  );
+  const inserts = DB.statements.filter(x => x.sql.includes("INSERT INTO tasks"));
+  assert.deepEqual(created.map(x => x.key), ["story", "creative", "script", "storyboard", "qc"]);
+  assert.deepEqual(inserts.map(x => x.args[5]), ["research-analyst", "nara-creative", "nara-creative", "nara-creative", "qa-reviewer"]);
+  assert.ok(inserts.every(x => JSON.parse(x.args[6]).length >= 3));
+  assert.equal(inserts[0].args[1], "NARA");
+  assert.equal(inserts[4].args[1], "NARA");
+});
