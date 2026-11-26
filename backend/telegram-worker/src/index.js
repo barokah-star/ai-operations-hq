@@ -149,6 +149,7 @@ async function retryTask(env, chatId, short) {
   const latest = await env.DB.prepare("SELECT status FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1").bind(task.id).first();
   if (latest?.status === "SUCCEEDED") await env.DB.prepare("UPDATE task_retry_attempts SET status = 'SUCCEEDED' WHERE id = ?").bind(id).run();
   else if (latest?.status === "FAILED") await env.DB.prepare("UPDATE task_retry_attempts SET status = 'FAILED' WHERE id = ?").bind(id).run();
+  else await env.DB.prepare("UPDATE task_retry_attempts SET status = 'BLOCKED' WHERE id = ?").bind(id).run();
   return "RETRY " + attempt + "/3\n" + result;
 }
 
