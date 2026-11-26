@@ -442,9 +442,9 @@ async function callAIProvider(env, task) {
   const timeout = setTimeout(() => controller.abort(), 45000);
   let response;
   try {
-    response = await fetch(apiUrl, { method: "POST", headers: { "content-type": "application/json", "authorization": \`Bearer \${env.AI_API_KEY}\` }, body: JSON.stringify(body), signal: controller.signal });
+    response = await fetch(apiUrl, { method: "POST", headers: { "content-type": "application/json", "authorization": `Bearer \${env.AI_API_KEY}` }, body: JSON.stringify(body), signal: controller.signal });
   } finally { clearTimeout(timeout); }
-  if (!response.ok) throw new Error(\`AI provider HTTP \${response.status}: \${(await response.text()).slice(0, 700)}\`);
+  if (!response.ok) throw new Error(`AI provider HTTP \${response.status}: \${(await response.text()).slice(0, 700)}`);
   const data = await response.json();
   const result = mode === "responses"
     ? (data?.output_text || (data?.output || []).flatMap(item => item.content || []).filter(part => part.type === "output_text").map(part => part.text).join("\n"))
