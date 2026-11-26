@@ -74,6 +74,8 @@ function helpText() {
     "/diagnose <id> - Analisis penyebab kegagalan terakhir",
     "/repairplan <id> <diagnosis | tindakan> - Catat usulan perbaikan (maks. 3)",
     "/repairlog <id> - Lihat riwayat usulan perbaikan",
+    "/verify <id> - Periksa bukti setelah perbaikan",
+    "/verifylog <id> - Lihat riwayat verifikasi",
     "/tasks - Lihat 10 tugas terbaru",
     "/agents - Lihat daftar AI Agent terdaftar",
     "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
@@ -296,6 +298,49 @@ async function repairLog(env, chatId, short) {
   const attempts = await env.DB.prepare("SELECT attempt_number, diagnosis, proposed_action, status, verification_evidence, created_at FROM task_repair_attempts WHERE task_id = ? ORDER BY attempt_number").bind(rows.results[0].id).all();
   if (!attempts.results?.length) return "Belum ada usulan perbaikan untuk tugas ini.";
   return "🧰 REPAIR LOG " + shortId(rows.results[0].id) + "\n\n" + attempts.results.map(x => `Percobaan ${x.attempt_number}/3 · ${x.status}\nDiagnosis: ${x.diagnosis}\nTindakan: ${x.proposed_action}${x.verification_evidence ? "\nVerifikasi: " + x.verification_evidence : ""}`).join("\n\n");
+}
+
+
+async function verifyTask(env, chatId, short) {
+  const rows = await env.DB.prepare("SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const taskId = rows.results[0].id;
+  const attempt = await env.DB.prepare("SELECT id, attempt_number, status, updated_at FROM task_repair_attempts WHERE task_id = ? ORDER BY attempt_number DESC LIMIT 1").bind(taskId).first();
+  let outcome = "BLOCKED";
+  const evidence = [];
+  let runId = null;
+  if (!attempt) {
+    evidence.push("Belum ada catatan usulan perbaikan.");
+  } else if (attempt.status !== "APPLIED") {
+    evidence.push("Status perbaikan masih " + attempt.status + ". Verifikasi hanya dapat dilakukan setelah tindakan benar-benar diterapkan dan dicatat.");
+  } else {
+    const run = await env.DB.prepare("SELECT id, status, result, started_at FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1").bind(taskId).first();
+    if (!run || run.status !== "SUCCEEDED" || !run.result?.trim()) {
+      evidence.push("Belum ada eksekusi sukses dengan hasil tidak kosong setelah perbaikan.");
+    } else if (String(run.started_at) <= String(attempt.updated_at)) {
+      evidence.push("Eksekusi sukses terakhir tidak lebih baru daripada waktu pencatatan perbaikan.");
+    } else {
+      runId = run.id;
+      outcome = "NEEDS_OWNER_REVIEW";
+      evidence.push("Ditemukan eksekusi sukses setelah waktu perbaikan.");
+      evidence.push("Hasil eksekusi tidak kosong.");
+      evidence.push("Belum ada test adapter deterministik yang membuktikan acceptance criteria; Owner wajib memeriksa hasil.");
+    }
+  }
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO task_verifications (id, task_id, repair_attempt_id, run_id, outcome, verification_method, evidence) VALUES (?, ?, ?, ?, ?, 'DETERMINISTIC_EVIDENCE_CHECK', ?)").bind(id, taskId, attempt?.id || null, runId, outcome, evidence.join("\\n")).run();
+  await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'VERIFICATION_RECORDED', 'SYSTEM', ?)").bind(crypto.randomUUID(), taskId, "verification=" + id + "; outcome=" + outcome).run();
+  return "🔬 VERIFICATION " + shortId(taskId) + "\\nOutcome: " + outcome + "\\nMetode: pemeriksaan bukti deterministik\\n\\n" + evidence.map(x => "• " + x).join("\\n") + (outcome === "NEEDS_OWNER_REVIEW" ? "\\n\\nBelum PASS. Owner harus menilai hasil terhadap kriteria penerimaan." : "");
+}
+
+async function verificationLog(env, chatId, short) {
+  const rows = await env.DB.prepare("SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const logs = await env.DB.prepare("SELECT outcome, verification_method, evidence, created_at FROM task_verifications WHERE task_id = ? ORDER BY created_at DESC LIMIT 10").bind(rows.results[0].id).all();
+  if (!logs.results?.length) return "Belum ada riwayat verifikasi.";
+  return "🧪 VERIFICATION LOG " + shortId(rows.results[0].id) + "\\n\\n" + logs.results.map(x => x.outcome + " · " + x.created_at + "\\n" + x.evidence).join("\\n\\n");
 }
 
 async function cancelTask(env, chatId, short) {
@@ -589,6 +634,12 @@ async function handleMessage(update, env) {
         break;
       case "/repairlog":
         reply = args ? await repairLog(env, chatId, args.split(/\\s+/)[0]) : "Format: /repairlog <id>";
+        break;
+      case "/verify":
+        reply = args ? await verifyTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /verify <id>";
+        break;
+      case "/verifylog":
+        reply = args ? await verificationLog(env, chatId, args.split(/\\s+/)[0]) : "Format: /verifylog <id>";
         break;
       case "/tasks":
         reply = await listTasks(env, chatId);
