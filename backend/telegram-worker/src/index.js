@@ -417,7 +417,7 @@ async function callAIProvider(env, task) {
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const model = env.AI_MODEL;
   const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.`;
-  const user = `Workspace: ${task.workspace}\nRelevant owner-approved memory:\n${task.memory_context || "No stored memory."}\n\nTask: ${task.instruction}`;
+  let criteria = [];\n  try { criteria = task.acceptance_criteria ? JSON.parse(task.acceptance_criteria) : []; } catch {}\n  const user = `Workspace: ${task.workspace}\nAcceptance criteria:\n${criteria.length ? criteria.map((x, i) => (i + 1) + ". " + x).join("\\n") : "Not supplied. State assumptions and avoid claiming criteria were met."}\n\nRelevant owner-approved memory:\n${task.memory_context || "No stored memory."}\n\nTask: ${task.instruction}`;
 
   if (provider === "cloudflare-workers-ai") {
     if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding env.AI tidak tersedia.");
@@ -477,7 +477,7 @@ async function executeTask(env, chatId, short) {
   if (selectedProvider === "cloudflare-workers-ai" && executionMode !== "cloudflare_free") return "COST CONTROLLER: Workers AI hanya berjalan saat AI_EXECUTION_MODE=cloudflare_free. Tidak ada inference dijalankan.";
   if (selectedProvider !== "cloudflare-workers-ai" && executionMode !== "free" && executionMode !== "paid") return "COST CONTROLLER: eksekusi AI masih OFF. Tidak ada API dipanggil.";
   const matches = await env.DB.prepare(
-    "SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
+    "SELECT t.id, t.workspace, t.title, t.instruction, t.acceptance_criteria, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
   ).bind(String(chatId), `${short}%`).all();
 
   if (!matches.results?.length) return "Tugas tidak ditemukan. Gunakan /tasks.";
