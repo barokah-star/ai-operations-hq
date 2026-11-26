@@ -18,6 +18,8 @@ Cloudflare Worker gateway and task command center for AI Operations HQ.
 - `/status`
 - `/task <instruction>`, `/tasks`, `/taskinfo <id>`, `/cancel <id>`
 - `/agents`, `/dispatch <id>`
+- `/work <instruction>`, `/workprb <instruction>`, `/worknara <instruction>`, `/workstatus`
+- `/remember <scope> <judul | informasi>`, `/memories <scope>`, `/forgetmemory <id>`
 - `/execute <id>`, `/taskresult <id>`
 - `/deliver <task-id> <title | content>`, `/artifacts <task-id>`, `/artifactget <task-id> <artifact-id>`
 - `/ghstatus`, `/ghdraft <task-id> <path | title | content>`
@@ -26,7 +28,7 @@ Cloudflare Worker gateway and task command center for AI Operations HQ.
 
 ## Zero-cost-first policy
 
-AI execution remains disabled unless both `AI_API_KEY` and `AI_MODEL` are configured. No provider is called when those values are absent. Do not add paid API credentials until the Owner explicitly approves a budget.
+AI execution remains disabled by default. API-based providers require `AI_API_KEY` and `AI_MODEL`; Cloudflare Workers AI requires the native `AI` binding and explicit `AI_MODEL`. No provider is called while `AI_EXECUTION_MODE=disabled`. Do not add paid API credentials until the Owner explicitly approves a budget.
 
 The architecture supports two request formats:
 
@@ -78,7 +80,7 @@ The Owner's zero-cost-first policy remains in force. No paid provider may be ena
 
 ## Task artifact ledger
 
-Draft deliverables can be stored against an Owner-owned task using `/deliver`. The content is limited to 7,000 characters per artifact and receives a SHA-256 digest. Use `/artifacts` to list task artifacts and `/artifactget` to retrieve one. Artifacts are stored as DRAFT and do not complete or approve a task. This is a storage/retrieval capability, not autonomous LLM execution or a GitHub file writer.
+Draft deliverables can be stored against an Owner-owned task using `/deliver`. The content is limited to 7,000 characters per artifact and receives a SHA-256 digest. Use `/artifacts` to list task artifacts and `/artifactget` to retrieve one. Artifacts are stored as DRAFT and do not complete or approve a task. Agent execution stores successful text automatically as a DRAFT artifact. This is separate from the owner-invoked GitHub file writer.
 
 ## GitHub Draft Writer
 
@@ -98,7 +100,7 @@ A successful draft PR is not approved work. The Owner must review and merge it m
 
 `/work`, `/workprb`, and `/worknara` create a task, route it to the matching specialist, and attempt execution in one workflow. Execution remains OFF unless an explicit provider mode is configured. `/workstatus` reports readiness without running inference.
 
-An optional native Cloudflare Workers AI binding (`env.AI`) is configured in Wrangler. Select `AI_PROVIDER=cloudflare-workers-ai`, set `AI_EXECUTION_MODE=cloudflare_free`, and set `AI_MODEL` to a model currently available to the account. The adapter deliberately has no implicit model default, so the Owner must select and confirm the model before execution. This mode is intentionally not enabled by deployment. Cloudflare documents a 10,000-Neuron/day free allocation. On Workers Paid, usage beyond this allocation is billable, so confirm the account plan and monitor usage before enabling. Do not activate this mode until the Owner confirms the account is on Workers Free or explicitly accepts the billing exposure. Official references: https://developers.cloudflare.com/workers-ai/configuration/bindings/ and https://developers.cloudflare.com/workers-ai/platform/pricing/.
+An optional native Cloudflare Workers AI binding (`env.AI`) is configured in Wrangler. Select `AI_PROVIDER=cloudflare-workers-ai`, set `AI_EXECUTION_MODE=cloudflare_free`, and set `AI_MODEL` to a model currently available to the account. The adapter deliberately has no implicit model default, so the Owner must select and confirm the model before execution. This mode is intentionally not enabled by deployment. The `cloudflare_free` value is only a local opt-in label, not an enforced Cloudflare free tier or a guarantee of zero cost. Check the current account plan, model availability, included quota, and overage terms against Cloudflare's official documentation before enabling. Do not activate until the Owner confirms the billing exposure.
 
 ## Specialist memory ledger
 
@@ -112,3 +114,11 @@ At execution time, only active memory owned by the requesting Telegram owner and
 ## Agent output persistence
 
 Every successful model execution stores the returned text as a DRAFT artifact with a SHA-256 digest and `created_by=AGENT`. It remains linked to the task and does not approve or complete the task. The Telegram response includes the artifact short ID.
+
+## Engine status semantics
+
+`/workstatus` reports four separate facts: selected provider, local execution mode, whether required credentials/bindings and model are present, and whether the local cost gate permits execution. `ARMED` means only that local configuration gates are satisfied; it is not a guarantee of provider availability, free usage, or successful inference. Cloudflare's `cloudflare_free` mode is a local owner opt-in label and must never be represented as an enforced provider billing tier.
+
+## Current execution boundary
+
+The LLM adapter currently receives task instructions and owner-scoped memory and returns text. It does not yet receive arbitrary GitHub, filesystem, browser, or deployment tools. The existing `/ghdraft` path is a separate Owner-invoked capability and creates a draft PR only. Tool execution will be introduced through an allowlisted registry with input validation, audit records, idempotency controls, and explicit approval gates before any external or production-impacting action.
