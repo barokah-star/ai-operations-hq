@@ -65,3 +65,14 @@ test("GitHub draft writer is restricted to workspace paths and draft PRs", async
   assert.match(helper, /GITHUB_TOKEN/);
   assert.doesNotMatch(helper, /force=true|deleteRef|mergePullRequest/);
 });
+
+
+test("AI Worker orchestration is opt-in and includes Cloudflare Workers AI adapter", async () => {
+  const helper = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const wrangler = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");
+  for (const command of ["/work", "/workprb", "/worknara", "/workstatus"]) assert.ok(helper.includes('case "' + command + '"' ) || helper.includes(command));
+  assert.match(helper, /provider === "cloudflare-workers-ai"/);
+  assert.match(helper, /env\.AI\.run\(model/);
+  assert.match(helper, /AI_EXECUTION_MODE \|\| "disabled"/);
+  assert.match(wrangler, /\[ai\][\s\S]*binding = "AI"/);
+});
