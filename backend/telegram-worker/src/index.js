@@ -862,7 +862,6 @@ async function handleMessage(update, env) {
         if (!args) { reply = `Format: ${command} <instruksi>`; break; }
         const workspace = command === "/workprb" ? "PRB" : "NARA";
         const id = await createTask(env, chatId, workspace, args);
-        await env.DB.prepare("UPDATE tasks SET title = ?, status = 'COMPLETED' WHERE id = ? AND owner_chat_id = ?").bind("PRODUCTION WORKFLOW · " + workspace, id, String(chatId)).run();
         const stages = await createProductionWorkflow(env, chatId, { id, workspace }, args);
         reply = "🏭 PRODUCTION WORKFLOW DIBUAT\nWorkspace: " + workspace + "\nBrief: " + args.slice(0, 220) + "\n\n" + stages.map(x => x.order + ". [" + x.id.slice(0,8) + "] " + x.title + "\n   Agent: " + x.agent + " · READY").join("\n") + "\n\nAlur berurutan: selesaikan tahap, jalankan /review lalu /approve. Tahap berikutnya baru dapat dieksekusi setelah tahap sebelumnya disetujui.\nAI inference tetap mengikuti provider dan cost gate.";
         break;
