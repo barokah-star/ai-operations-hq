@@ -532,17 +532,18 @@ async function budgetStatus(env) {
   return "COST POLICY\nPaid execution: " + (p?.paid_execution_enabled ? "ENABLED" : "DISABLED") + "\nBudget bulanan: $" + Number(p?.monthly_budget_usd || 0).toFixed(2) + " USD\nDefault: OFF dan $0. Perubahan memerlukan persetujuan Owner.";
 }
 async function providerStatus(env) {
-  const provider = env.AI_PROVIDER || "openai (default)";
-  const model = env.AI_MODEL || "belum dipilih";
-  const mode = env.AI_API_MODE || "otomatis";
-  const configured = Boolean(env.AI_API_KEY && env.AI_MODEL && (env.AI_API_URL || provider === "openai" || provider === "openai (default)"));
+  const provider = (env.AI_PROVIDER || "openai").toLowerCase();
+  const cloudflare = provider === "cloudflare-workers-ai";
+  const model = env.AI_MODEL || (cloudflare ? "@cf/google/gemma-4-26b-a4b-it (default)" : "belum dipilih");
+  const mode = cloudflare ? "native Workers AI binding" : (env.AI_API_MODE || "otomatis");
+  const configured = cloudflare ? Boolean(env.AI && typeof env.AI.run === "function") : Boolean(env.AI_API_KEY && env.AI_MODEL && (env.AI_API_URL || provider === "openai"));
   return [
     "🔌 AI PROVIDER STATUS",
     `Provider: ${provider}`,
     `Model: ${model}`,
     `API mode: ${mode}`,
-    `Credentials: ${configured ? "TERKONFIGURASI" : "BELUM TERKONFIGURASI"}`,
-    "Penggunaan API tetap nonaktif sampai Owner memasukkan kredensial dan menyetujui biaya.",
+    `Binding/Credentials: ${configured ? "TERKONFIGURASI" : "BELUM TERKONFIGURASI"}`,
+    "Inference tetap OFF sampai AI_EXECUTION_MODE diaktifkan secara eksplisit.",
   ].join("\n");
 }
 
