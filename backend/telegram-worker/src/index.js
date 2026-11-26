@@ -73,6 +73,8 @@ function helpText() {
     "/execute <id> - Jalankan tugas oleh Agent (butuh API AI)",
     "/provider - Lihat konfigurasi provider AI (tanpa membuka secret)",
     "/providers - Lihat katalog provider dan format integrasi",
+    "/cost - Laporan penggunaan AI",
+    "/budget - Status batas biaya AI",
     "/taskresult <id> - Lihat hasil eksekusi terakhir",
     "/taskinfo <id> - Detail tugas",
     "/cancel <id> - Batalkan tugas",
@@ -251,6 +253,10 @@ async function executeTask(env, chatId, short) {
     return "⚙️ Mesin eksekusi siap, tetapi provider AI belum dikonfigurasi. Belum ada API yang dipanggil dan tidak ada biaya API. Kita tetap di mode Rp0 sampai Owner menyetujui upgrade.";
   }
 
+  const policy = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
+  const executionMode = (env.AI_EXECUTION_MODE || "disabled").toLowerCase();
+  if (executionMode === "paid" && (!policy?.paid_execution_enabled || Number(policy?.monthly_budget_usd || 0) <= 0)) return "COST CONTROLLER: eksekusi diblokir. Persetujuan berbayar belum aktif dan budget masih $0. Tidak ada API dipanggil.";
+  if (executionMode !== "free" && executionMode !== "paid") return "COST CONTROLLER: eksekusi AI masih OFF. Tidak ada API dipanggil.";
   const matches = await env.DB.prepare(
     "SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
   ).bind(String(chatId), `${short}%`).all();
@@ -303,6 +309,15 @@ async function executeTask(env, chatId, short) {
   }
 }
 
+async function costReport(env) {
+  const x = await env.DB.prepare("SELECT COUNT(*) AS calls, COALESCE(SUM(input_tokens),0) AS input_tokens, COALESCE(SUM(output_tokens),0) AS output_tokens, COALESCE(SUM(estimated_cost_usd),0) AS cost_usd FROM provider_usage WHERE created_at >= strftime('%Y-%m-01T00:00:00Z','now')").first();
+  const p = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
+  return "AI COST REPORT (bulan berjalan)\\nPanggilan: " + (x?.calls || 0) + "\\nInput token: " + (x?.input_tokens || 0) + "\\nOutput token: " + (x?.output_tokens || 0) + "\\nBiaya tercatat: $" + Number(x?.cost_usd || 0).toFixed(4) + " USD\\nPaid execution: " + (p?.paid_execution_enabled ? "ENABLED" : "DISABLED") + "\\nBudget bulanan: $" + Number(p?.monthly_budget_usd || 0).toFixed(2) + " USD\\nCatatan: angka biaya hanya akurat jika tarif provider direkonsiliasi.");
+}
+async function budgetStatus(env) {
+  const p = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
+  return "COST POLICY\\nPaid execution: " + (p?.paid_execution_enabled ? "ENABLED" : "DISABLED") + "\\nBudget bulanan: $" + Number(p?.monthly_budget_usd || 0).toFixed(2) + " USD\\nDefault: OFF dan $0. Perubahan memerlukan persetujuan Owner.";
+}
 async function providerStatus(env) {
   const provider = env.AI_PROVIDER || "openai (default)";
   const model = env.AI_MODEL || "belum dipilih";
@@ -397,6 +412,12 @@ async function handleMessage(update, env) {
         break;
       case "/providers":
         reply = providerCatalogText();
+        break;
+      case "/cost":
+        reply = await costReport(env);
+        break;
+      case "/budget":
+        reply = await budgetStatus(env);
         break;
       case "/taskresult":
         reply = args ? await taskResult(env, chatId, args.split(/\\s+/)[0]) : "Format: /taskresult <id>";
