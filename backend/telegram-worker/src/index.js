@@ -417,7 +417,16 @@ async function callAIProvider(env, task) {
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const model = env.AI_MODEL;
   const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.`;
-  let criteria = [];\n  try { criteria = task.acceptance_criteria ? JSON.parse(task.acceptance_criteria) : []; } catch {}\n  const user = `Workspace: ${task.workspace}\nAcceptance criteria:\n${criteria.length ? criteria.map((x, i) => (i + 1) + ". " + x).join("\\n") : "Not supplied. State assumptions and avoid claiming criteria were met."}\n\nRelevant owner-approved memory:\n${task.memory_context || "No stored memory."}\n\nTask: ${task.instruction}`;
+  let criteria = [];
+  try { criteria = task.acceptance_criteria ? JSON.parse(task.acceptance_criteria) : []; } catch {}
+  const user = `Workspace: ${task.workspace}
+Acceptance criteria:
+${criteria.length ? criteria.map((x, i) => (i + 1) + ". " + x).join("\n") : "Not supplied. State assumptions and avoid claiming criteria were met."}
+
+Relevant owner-approved memory:
+${task.memory_context || "No stored memory."}
+
+Task: ${task.instruction}`;
 
   if (provider === "cloudflare-workers-ai") {
     if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding env.AI tidak tersedia.");
