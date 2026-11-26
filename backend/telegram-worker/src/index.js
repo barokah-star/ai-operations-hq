@@ -207,7 +207,19 @@ async function reviewTask(env, chatId, short) {
   if (criteria.length && run?.status === "SUCCEEDED" && run.result?.trim()) {
     evidence.push("Kriteria penerimaan tersedia (" + criteria.length + " butir).");
     evidence.push("Hasil eksekusi sukses dan tidak kosong.");
-    evidence.push("Pemeriksaan semantik belum otomatis tersedia; Owner perlu mencocokkan hasil dengan setiap kriteria.");
+    const artifacts = await env.DB.prepare("SELECT id, title, content, content_sha256 FROM task_artifacts WHERE task_id = ? ORDER BY created_at DESC LIMIT 20").bind(task.id).all();
+    let integrityFailures = 0;
+    for (const artifact of (artifacts.results || [])) {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(artifact.content));
+      const actual = [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, "0")).join("");
+      if (actual !== artifact.content_sha256) integrityFailures++;
+    }
+    if ((artifacts.results || []).length) evidence.push("Integritas SHA-256 diperiksa: " + artifacts.results.length + " artefak; gagal: " + integrityFailures + ".");
+    else evidence.push("Belum ada artefak tersimpan; hasil tetap tersedia pada task run.");
+    if (integrityFailures) {
+      outcome = "BLOCKED";
+      evidence.push("QC diblokir karena hash artefak tidak cocok.");
+    } else evidence.push("Pemeriksaan semantik belum otomatis tersedia; Owner perlu mencocokkan hasil dengan setiap kriteria.");
   }
   const reviewId = crypto.randomUUID();
   await env.DB.prepare(
