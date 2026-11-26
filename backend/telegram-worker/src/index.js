@@ -480,7 +480,7 @@ async function executeTask(env, chatId, short) {
 
   const runId = crypto.randomUUID();
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
-  const model = env.AI_MODEL;
+  const model = env.AI_MODEL || (selectedProvider === "cloudflare-workers-ai" ? "@cf/google/gemma-4-26b-a4b-it" : "");
   await env.DB.prepare(
     "INSERT INTO task_runs (id, task_id, agent_id, status, provider, model) VALUES (?, ?, ?, 'RUNNING', ?, ?)"
   ).bind(runId, task.id, task.assigned_agent_id, provider, model).run();
