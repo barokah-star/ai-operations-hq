@@ -19,6 +19,7 @@ Cloudflare Worker gateway and task command center for AI Operations HQ.
 - `/task <instruction>`, `/tasks`, `/taskinfo <id>`, `/cancel <id>`
 - `/agents`, `/dispatch <id>`
 - `/execute <id>`, `/taskresult <id>`
+- `/deliver <task-id> <title | content>`, `/artifacts <task-id>`, `/artifactget <task-id> <artifact-id>`
 - `/provider`, `/providers`
 - `/prb <instruction>`, `/nara <instruction>`, `/report`
 
@@ -73,3 +74,7 @@ The `/providers` command lists provider integration candidates and required API 
 - Local models: require a reachable endpoint and compute owned/managed by the Owner.
 
 The Owner's zero-cost-first policy remains in force. No paid provider may be enabled without explicit budget approval.
+
+## Task artifact ledger
+
+Draft deliverables can be stored against an Owner-owned task using `/deliver`. The content is limited to 7,000 characters per artifact and receives a SHA-256 digest. Use `/artifacts` to list task artifacts and `/artifactget` to retrieve one. Artifacts are stored as DRAFT and do not complete or approve a task. This is a storage/retrieval capability, not autonomous LLM execution or a GitHub file writer.
