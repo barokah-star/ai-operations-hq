@@ -14,6 +14,50 @@ function textOf(update) {
   return update?.message?.text || update?.message?.caption || "";
 }
 
+const PROVIDER_CATALOG = [
+  {
+    id: "openai",
+    label: "OpenAI",
+    apiMode: "responses",
+    endpoint: "https://api.openai.com/v1/responses",
+    notes: "Provider utama pilihan Owner. API berbayar; belum diaktifkan.",
+  },
+  {
+    id: "gemini-compatible",
+    label: "Google Gemini",
+    apiMode: "chat_completions",
+    endpoint: "Custom endpoint required",
+    notes: "Gunakan hanya endpoint/model yang dokumentasinya mendukung format kompatibel. Free tier bergantung model, wilayah, dan kuota.",
+  },
+  {
+    id: "groq-compatible",
+    label: "Groq",
+    apiMode: "chat_completions",
+    endpoint: "Custom endpoint required",
+    notes: "OpenAI-compatible untuk model yang didukung. Free tier memiliki batas dan dapat berubah.",
+  },
+  {
+    id: "cloudflare-ai-compatible",
+    label: "Cloudflare Workers AI",
+    apiMode: "Provider-specific",
+    endpoint: "Not wired in this adapter yet",
+    notes: "Integrasi native perlu adapter khusus dan pemeriksaan kuota akun.",
+  },
+  {
+    id: "local-openai-compatible",
+    label: "Local model (contoh Ollama)",
+    apiMode: "chat_completions",
+    endpoint: "Custom reachable endpoint required",
+    notes: "Tidak membayar token API provider, tetapi memerlukan perangkat/komputasi sendiri dan endpoint yang dapat dijangkau Worker.",
+  },
+];
+
+function providerCatalogText() {
+  return "🧭 AI PROVIDER REGISTRY\\n\\n" + PROVIDER_CATALOG.map((p, i) =>
+    `${i + 1}. ${p.label} [${p.id}]\\n   Format: ${p.apiMode}\\n   Endpoint: ${p.endpoint}\\n   ${p.notes}`
+  ).join("\\n\\n") + "\\n\\nCatatan: katalog ini adalah peta integrasi, bukan konfirmasi bahwa layanan sedang gratis atau sudah aktif. Periksa kuota dan ketentuan resmi sebelum mengaktifkan provider.";
+}
+
 function helpText() {
   return [
     "🤖 AI OPERATIONS HQ",
@@ -28,6 +72,7 @@ function helpText() {
     "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
     "/execute <id> - Jalankan tugas oleh Agent (butuh API AI)",
     "/provider - Lihat konfigurasi provider AI (tanpa membuka secret)",
+    "/providers - Lihat katalog provider dan format integrasi",
     "/taskresult <id> - Lihat hasil eksekusi terakhir",
     "/taskinfo <id> - Detail tugas",
     "/cancel <id> - Batalkan tugas",
@@ -349,6 +394,9 @@ async function handleMessage(update, env) {
         break;
       case "/provider":
         reply = await providerStatus(env);
+        break;
+      case "/providers":
+        reply = providerCatalogText();
         break;
       case "/taskresult":
         reply = args ? await taskResult(env, chatId, args.split(/\\s+/)[0]) : "Format: /taskresult <id>";
