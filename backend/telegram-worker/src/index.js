@@ -71,6 +71,7 @@ function helpText() {
     "/review <id> - Jalankan pemeriksaan QC dasar",
     "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
     "/reject <id> <alasan> - Kembalikan tugas untuk revisi",
+    "/diagnose <id> - Analisis penyebab kegagalan terakhir",
     "/tasks - Lihat 10 tugas terbaru",
     "/agents - Lihat daftar AI Agent terdaftar",
     "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
@@ -221,6 +222,48 @@ async function rejectTask(env, chatId, input) {
   await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'OWNER_REVISION_REQUESTED', 'OWNER', ?)").bind(crypto.randomUUID(), task.id, reason.slice(0, 1000)).run();
   return "📝 Tugas " + shortId(task.id) + " dikembalikan untuk revisi.\nAlasan: " + reason.slice(0, 1000);
 }
+
+function classifyExecutionError(message) {
+  const value = String(message || "").toLowerCase();
+  if (/aborterror|timed out|timeout|deadline|\baborted\b/.test(value)) {
+    return { category: "TOOL_OR_NETWORK_FAILURE", cause: "Permintaan ke provider melewati batas waktu atau koneksi terputus.", confidence: "MEDIUM", next: "Periksa koneksi, status provider, dan durasi respons. Ulangi hanya setelah penyebab sementara dipastikan." };
+  }
+  if (/http 401|http 403|unauthorized|forbidden|invalid api key|authentication|permission denied/.test(value)) {
+    return { category: "INTEGRATION_CONFIGURATION_FAILURE", cause: "Provider menolak autentikasi atau izin akses.", confidence: "HIGH", next: "Periksa konfigurasi kredensial dan hak akses melalui pengaturan secret. Jangan menaruh secret di chat atau log." };
+  }
+  if (/http 429|rate limit|quota|too many requests|insufficient_quota/.test(value)) {
+    return { category: "PROVIDER_LIMIT_OR_QUOTA", cause: "Provider membatasi permintaan atau kuota akun tidak mencukupi.", confidence: "HIGH", next: "Periksa kuota, batas laju, dan status billing provider sebelum mencoba lagi." };
+  }
+  if (/http 400|invalid_request|unsupported.*format|model.*not found|unknown model/.test(value)) {
+    return { category: "REQUEST_OR_MODEL_CONFIGURATION", cause: "Parameter permintaan, model, atau format API kemungkinan tidak sesuai.", confidence: "MEDIUM", next: "Validasi nama model, API mode, endpoint, dan bentuk payload terhadap dokumentasi provider." };
+  }
+  if (/http 5\d\d|internal server error|service unavailable|bad gateway/.test(value)) {
+    return { category: "EXTERNAL_SERVICE_FAILURE", cause: "Layanan provider mengembalikan kesalahan sisi server.", confidence: "MEDIUM", next: "Periksa status layanan provider dan tunggu pemulihan sebelum retry." };
+  }
+  if (/no text result|unsupported response format|returned no text/.test(value)) {
+    return { category: "OUTPUT_OR_RESPONSE_FORMAT", cause: "Respons provider tidak berisi teks dalam format yang dikenali adapter.", confidence: "MEDIUM", next: "Periksa bentuk respons model dan kompatibilitas adapter sebelum mengubah prompt." };
+  }
+  if (/not configured|belum dikonfigurasi|missing/.test(value)) {
+    return { category: "MISSING_CONFIGURATION_OR_INPUT", cause: "Konfigurasi atau input yang dibutuhkan belum tersedia.", confidence: "MEDIUM", next: "Lengkapi konfigurasi yang hilang tanpa membuka secret di percakapan." };
+  }
+  return { category: "UNCLASSIFIED", cause: "Bukti yang tersimpan belum cukup untuk menentukan akar masalah secara andal.", confidence: "LOW", next: "Periksa log lengkap yang aman, konfigurasi, dan status layanan. Jangan menebak penyebab." };
+}
+
+async function diagnoseTask(env, chatId, short) {
+  const rows = await env.DB.prepare("SELECT id, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const task = rows.results[0];
+  const run = await env.DB.prepare("SELECT id, status, error_message, started_at FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1").bind(task.id).first();
+  if (!run) return "Belum ada riwayat eksekusi untuk dianalisis.";
+  if (run.status !== "FAILED" || !run.error_message) return "Eksekusi terakhir tidak berstatus FAILED atau tidak memiliki pesan error. Diagnosis tidak dibuat.";
+  const diagnosis = classifyExecutionError(run.error_message);
+  const incidentId = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO task_incidents (id, task_id, run_id, category, suspected_cause, confidence, evidence, recommended_action) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(incidentId, task.id, run.id, diagnosis.category, diagnosis.cause, diagnosis.confidence, run.error_message.slice(0, 900), diagnosis.next).run();
+  await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'ERROR_DIAGNOSED', 'SYSTEM', ?)").bind(crypto.randomUUID(), task.id, "incident=" + incidentId + "; category=" + diagnosis.category + "; confidence=" + diagnosis.confidence).run();
+  return `🩺 ERROR ANALYSIS ${shortId(task.id)}\nKategori: ${diagnosis.category}\nKeyakinan: ${diagnosis.confidence}\nDugaan penyebab: ${diagnosis.cause}\n\nBukti tersimpan:\n${run.error_message.slice(0, 700)}\n\nLangkah berikutnya:\n${diagnosis.next}\n\nCatatan: ini klasifikasi berbasis pola error, bukan root-cause analysis AI dan belum menjalankan perbaikan.`;
+}
+
 async function cancelTask(env, chatId, short) {
   const result = await env.DB.prepare(
     "UPDATE tasks SET status = 'CANCELLED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE owner_chat_id = ? AND id LIKE ? AND status IN ('CREATED', 'READY', 'WAITING_INPUT') RETURNING id"
@@ -503,6 +546,9 @@ async function handleMessage(update, env) {
         break;
       case "/reject":
         reply = args ? await rejectTask(env, chatId, args) : "Format: /reject <id> <alasan revisi>";
+        break;
+      case "/diagnose":
+        reply = args ? await diagnoseTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /diagnose <id>";
         break;
       case "/tasks":
         reply = await listTasks(env, chatId);
