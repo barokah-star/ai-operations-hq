@@ -216,3 +216,20 @@ AQR is not a substitute for these systems; it coordinates quality and recovery a
 - Autonomous publishing or spending without approval.
 - Claiming that an AI review guarantees correctness.
 
+## 13. Implemented runtime baseline (2026-11-26)
+
+The current Worker implementation is a staged baseline, not the complete autonomous AQR pipeline:
+
+- Acceptance criteria are stored on tasks and reviewed through `/criteria` and `/review`.
+- Error Analyzer uses deterministic error-message classification and records incidents through `/diagnose`.
+- Repair planning records up to three proposals through `/repairplan`; `/repairlog` displays the audit trail. Proposals are not applied automatically.
+- Verification records evidence through `/verify` and `/verifylog`. It blocks when no applied repair is recorded, and returns `NEEDS_OWNER_REVIEW` when a later successful run exists but semantic acceptance is not machine-verifiable.
+- The current baseline does not provide a general-purpose code patch executor, shell, test runner, or external tool access to LLM agents.
+- A `PASS` outcome must only be introduced when an actual deterministic test or an explicitly approved verification procedure produces sufficient evidence. A successful model response alone is not proof.
+
+Next implementation gates:
+1. Define narrow, allowlisted repair operations by workspace and resource type.
+2. Add a dry-run preview and explicit Owner approval for each operation that changes code, data, or production configuration.
+3. Execute only the approved operation, with before/after evidence and rollback strategy.
+4. Run deterministic verification and regression checks; stop after three attempts and escalate.
+5. Keep all provider/API execution disabled unless separately authorized by the Owner and covered by the cost policy.
