@@ -563,7 +563,7 @@ ${task.memory_context || "No stored memory."}
 
 ${task.previous_stage_context || "No previous-stage artifact. This is the first stage or no approved artifact was found."}
 
-Task: ${task.instruction}
+Task: ${task.instruction}`;
 
   if (provider === "cloudflare-workers-ai") {
     if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding env.AI tidak tersedia.");
