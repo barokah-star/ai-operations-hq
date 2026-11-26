@@ -62,3 +62,12 @@ export async function executeOwnerReadTool(env, chatId, taskShort, toolName, inp
   await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'AGENT_TOOL_EXECUTED', 'OWNER_TOOL_GATE', ?)").bind(crypto.randomUUID(), task.id, JSON.stringify({ tool: toolName, outcome, run_id: runId })).run();
   return "TOOL " + outcome + "\nTask: " + task.id.slice(0,8) + "\nTool: " + toolName + "\nRun: " + runId.slice(0,8) + "\n\n" + summary.slice(0, 3500);
 }
+
+export async function listOwnerToolRuns(env, chatId, taskShort) {
+  const tasks = await env.DB.prepare("SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), taskShort + "%").all();
+  if (!tasks.results?.length) return "Task tidak ditemukan.";
+  if (tasks.results.length > 1) return "ID task ambigu. Tambahkan karakter ID.";
+  const rows = await env.DB.prepare("SELECT tool_name, outcome, input_summary, result_summary, created_at FROM agent_tool_runs WHERE task_id = ? AND owner_chat_id = ? ORDER BY created_at DESC LIMIT 15").bind(tasks.results[0].id, String(chatId)).all();
+  if (!rows.results?.length) return "Belum ada pemanggilan tool untuk task ini.";
+  return "RIWAYAT TOOL " + tasks.results[0].id.slice(0,8) + "\n\n" + rows.results.map((x, i) => (i + 1) + ". " + x.tool_name + " · " + x.outcome + "\nInput: " + x.input_summary + "\nWaktu: " + x.created_at + "\nHasil: " + String(x.result_summary || "").slice(0, 220)).join("\n\n");
+}
