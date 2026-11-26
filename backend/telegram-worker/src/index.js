@@ -651,7 +651,7 @@ async function executeTask(env, chatId, short) {
 
   if (dependency) {
     const previousArtifact = await env.DB.prepare(
-      "SELECT a.title, a.content FROM task_artifacts a WHERE a.task_id = ? ORDER BY a.created_at DESC LIMIT 1"
+      "SELECT a.title, a.content FROM task_artifacts a WHERE a.task_id = ? AND a.created_by = 'AGENT' ORDER BY a.created_at DESC LIMIT 1"
     ).bind(dependency.id).first();
     task.previous_stage_context = formatPreviousStageContext(previousArtifact);
   } else {
