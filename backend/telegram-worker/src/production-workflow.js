@@ -1,17 +1,17 @@
 const WORKFLOWS = {
   PRB: [
-    { key: "strategy", agent: "research-analyst", title: "Strategi konten", output: "Tujuan bisnis, audiens, platform, format, sudut konten, dan indikator keberhasilan." },
-    { key: "creative", agent: "prb-operations", title: "Konsep kreatif", output: "Konsep, hook, pesan utama, dan arahan visual sesuai identitas PRB." },
-    { key: "script", agent: "prb-operations", title: "Naskah dan shot list", output: "Naskah 30-60 detik, teks layar, shot list, dan kebutuhan footage." },
-    { key: "edit", agent: "prb-operations", title: "Paket editing", output: "Urutan edit, pacing, subtitle, audio, caption, dan instruksi produksi mobile-first." },
-    { key: "qc", agent: "qa-reviewer", title: "Quality control", output: "Pemeriksaan akurasi, brand, keterbacaan, hak cipta, dan kelengkapan paket." },
+    { key: "strategy", agent: "research-analyst", title: "Strategi konten", output: "Tujuan bisnis, audiens, platform, format, sudut konten, dan indikator keberhasilan.", criteria: ["Tujuan bisnis dan audiens sasaran dinyatakan jelas.","Platform, format, dan sudut konten sesuai brief.","Indikator keberhasilan dapat diamati."] },
+    { key: "creative", agent: "prb-operations", title: "Konsep kreatif", output: "Konsep, hook, pesan utama, dan arahan visual sesuai identitas PRB.", criteria: ["Konsep sesuai strategi yang disetujui.","Hook dan pesan utama jelas.","Arahan visual sesuai identitas PRB."] },
+    { key: "script", agent: "prb-operations", title: "Naskah dan shot list", output: "Naskah 30-60 detik, teks layar, shot list, dan kebutuhan footage.", criteria: ["Naskah berdurasi target 30-60 detik.","Teks layar dan shot list tersedia.","Kebutuhan footage realistis untuk produksi mobile."] },
+    { key: "edit", agent: "prb-operations", title: "Paket editing", output: "Urutan edit, pacing, subtitle, audio, caption, dan instruksi produksi mobile-first.", criteria: ["Urutan edit dan pacing dapat diikuti.","Subtitle, audio, dan caption disediakan.","Instruksi dapat dikerjakan melalui perangkat mobile."] },
+    { key: "qc", agent: "qa-reviewer", title: "Quality control", output: "Pemeriksaan akurasi, brand, keterbacaan, hak cipta, dan kelengkapan paket.", criteria: ["Akurasi informasi dan konsistensi brand diperiksa.","Keterbacaan dan kelengkapan paket diperiksa.","Risiko hak cipta dan klaim yang tidak terbukti ditandai."] },
   ],
   NARA: [
-    { key: "story", agent: "research-analyst", title: "Premis dan riset cerita", output: "Premis, tema, audiens, orisinalitas, dan batas canon." },
-    { key: "creative", agent: "nara-creative", title: "Story architecture", output: "Story beats, karakter, konflik, atmosfer, dan ending." },
-    { key: "script", agent: "nara-creative", title: "Naskah episode", output: "Narasi 45-60 detik, dialog bila perlu, dan cliffhanger." },
-    { key: "storyboard", agent: "nara-creative", title: "Storyboard dan visual prompts", output: "Storyboard per scene, prompt visual mandiri, continuity, dan audio plan." },
-    { key: "qc", agent: "qa-reviewer", title: "Continuity dan quality control", output: "Pemeriksaan canon, orisinalitas, kontinuitas, pacing, audio, dan kelayakan produksi." },
+    { key: "story", agent: "research-analyst", title: "Premis dan riset cerita", output: "Premis, tema, audiens, orisinalitas, dan batas canon.", criteria: ["Premis, tema, dan audiens terdefinisi.","Orisinalitas diperiksa tanpa meniru karya tertentu.","Batas canon dan asumsi dinyatakan."] },
+    { key: "creative", agent: "nara-creative", title: "Story architecture", output: "Story beats, karakter, konflik, atmosfer, dan ending.", criteria: ["Story beats memiliki konflik dan perkembangan yang jelas.","Karakter, motivasi, dan atmosfer konsisten.","Ending mendukung tujuan episode."] },
+    { key: "script", agent: "nara-creative", title: "Naskah episode", output: "Narasi 45-60 detik, dialog bila perlu, dan cliffhanger.", criteria: ["Narasi sesuai target 45-60 detik.","Dialog bila ada mendukung cerita.","Cliffhanger jelas dan tidak memutus logika cerita."] },
+    { key: "storyboard", agent: "nara-creative", title: "Storyboard dan visual prompts", output: "Storyboard per scene, prompt visual mandiri, continuity, dan audio plan.", criteria: ["Setiap scene memiliki deskripsi visual yang dapat diproduksi.","Prompt visual mandiri dan menjaga kontinuitas.","Audio plan sesuai atmosfer dan adegan."] },
+    { key: "qc", agent: "qa-reviewer", title: "Continuity dan quality control", output: "Pemeriksaan canon, orisinalitas, kontinuitas, pacing, audio, dan kelayakan produksi.", criteria: ["Canon dan kontinuitas diperiksa.","Orisinalitas dan pacing diperiksa.","Audio dan kelayakan produksi diperiksa."] },
   ],
 };
 
@@ -60,8 +60,8 @@ export async function createProductionWorkflow(env, chatId, parentId, brief) {
     const instruction = buildStageInstruction(parentId.workspace, brief, stage);
     const title = stage.order + ". " + stage.title + " · " + String(brief).replace(/\s+/g, " ").slice(0, 48);
     await env.DB.prepare(
-      "INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id, assigned_agent_id, status) VALUES (?, ?, ?, ?, ?, ?, 'READY')"
-    ).bind(id, parentId.workspace, title, instruction, owner, agent.id).run();
+      "INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id, assigned_agent_id, acceptance_criteria, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'READY')"
+    ).bind(id, parentId.workspace, title, instruction, owner, agent.id, JSON.stringify(stage.criteria || [])).run();
     await env.DB.prepare(
       "INSERT INTO task_dependencies (id, owner_chat_id, parent_task_id, child_task_id) VALUES (?, ?, ?, ?)"
     ).bind(crypto.randomUUID(), owner, previousId, id).run();
