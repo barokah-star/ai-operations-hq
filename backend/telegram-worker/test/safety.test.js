@@ -147,3 +147,17 @@ test("explicit retries are owner-scoped, audited and capped at three attempts", 
   assert.match(helper, /case "\/retry"/);
   assert.match(helper, /case "\/retrylog"/);
 });
+
+
+test("provider readiness requires a usable endpoint or native binding and a valid execution mode", () => {
+  const start = source.indexOf("function getProviderReadiness");
+  const end = source.indexOf("async function workEngineStatus", start);
+  assert.ok(start >= 0 && end > start, "provider readiness helper must exist");
+  const readiness = source.slice(start, end);
+  assert.match(readiness, /env\.AI_API_KEY && env\.AI_MODEL && \(provider === "openai" \|\| env\.AI_API_URL\)/);
+  assert.match(readiness, /typeof env\.AI\.run === "function" && env\.AI_MODEL/);
+  assert.match(readiness, /mode === "cloudflare_free"/);
+  assert.match(readiness, /mode === "free" \|\| mode === "paid"/);
+  assert.match(source, /if \(!readiness\.modeAllowed\)/);
+  assert.match(source, /Mode gate:/);
+});
