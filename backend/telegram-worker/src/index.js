@@ -91,7 +91,7 @@ function helpText() {
     "/artifacts <id> - Lihat artefak tugas",
     "/artifactget <id> <artifact_id> - Ambil isi artefak",
     "/ghstatus - Status GitHub Draft Writer",
-    "/ghdraft <id> <path | judul | isi> - Buat draft Pull Request
+    "/ghdraft <id> <path | judul | isi> - Buat draft Pull Request",
     "/taskinfo <id> - Detail tugas",
     "/cancel <id> - Batalkan tugas",
     "/prb <instruksi> - Buat tugas workspace PRB",
