@@ -26,6 +26,8 @@ function helpText() {
     "/tasks - Lihat 10 tugas terbaru",
     "/agents - Lihat daftar AI Agent terdaftar",
     "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
+    "/execute <id> - Jalankan tugas oleh Agent (butuh API AI)",
+    "/taskresult <id> - Lihat hasil eksekusi terakhir",
     "/taskinfo <id> - Detail tugas",
     "/cancel <id> - Batalkan tugas",
     "/prb <instruksi> - Buat tugas workspace PRB",
@@ -59,7 +61,7 @@ async function listTasks(env, chatId) {
 
 async function taskInfo(env, chatId, short) {
   const result = await env.DB.prepare(
-    "SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.priority, t.created_at, t.updated_at, a.name AS agent_name FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 1"
+    "SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.priority, t.created_at, t.updated_at, a.name AS agent_name, (SELECT result FROM task_runs WHERE task_id = t.id ORDER BY started_at DESC LIMIT 1) AS latest_result FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 1"
   ).bind(String(chatId), `${short}%`).all();
   if (!result.results?.length) return "Tugas tidak ditemukan. Periksa ID dari /tasks.";
   if (result.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas. Gunakan lebih banyak karakter ID.";
@@ -131,6 +133,119 @@ async function dispatchTask(env, chatId, short) {
   return `📨 Tugas ${shortId(task.id)} diarahkan ke ${agent.name}.\nStatus: READY\n\nCatatan: ini baru penugasan/routing. Agent belum menjalankan pekerjaan secara otomatis.`;
 }
 
+
+async function executeTask(env, chatId, short) {
+  if (!env.AI_API_KEY || !env.AI_MODEL) {
+    return "⚙️ Mesin eksekusi sudah disiapkan, tetapi belum terhubung ke penyedia AI. API key dan nama model belum dikonfigurasi. Belum ada biaya API yang digunakan.";
+  }
+
+  const matches = await env.DB.prepare(
+    "SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
+  ).bind(String(chatId), `${short}%`).all();
+
+  if (!matches.results?.length) return "Tugas tidak ditemukan. Gunakan /tasks.";
+  if (matches.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas. Gunakan lebih banyak karakter.";
+  const task = matches.results[0];
+  if (task.status !== "READY" || !task.assigned_agent_id) {
+    return "Tugas belum siap dieksekusi. Jalankan /dispatch <id> terlebih dahulu.";
+  }
+
+  const runId = crypto.randomUUID();
+  const model = env.AI_MODEL;
+  const provider = env.AI_PROVIDER || "openai-compatible";
+  const apiUrl = env.AI_API_URL || "https://api.openai.com/v1/chat/completions";
+  await env.DB.prepare(
+    "INSERT INTO task_runs (id, task_id, agent_id, status, provider, model) VALUES (?, ?, ?, 'RUNNING', ?, ?)"
+  ).bind(runId, task.id, task.assigned_agent_id, provider, model).run();
+  await env.DB.prepare(
+    "UPDATE tasks SET status = 'IN_PROGRESS', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+  ).bind(task.id).run();
+  await env.DB.prepare(
+    "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_STARTED', ?, ?)"
+  ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; model=${model}`).run();
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45000);
+    let response;
+    try {
+      response = await fetch(apiUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "authorization": `Bearer ${env.AI_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            {
+              role: "system",
+              content: `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Provide a useful deliverable and next steps. You have no external tools in this run.`,
+            },
+            {
+              role: "user",
+              content: `Workspace: ${task.workspace}\\nTask: ${task.instruction}`,
+            },
+          ],
+          temperature: 0.2,
+          max_tokens: 1200,
+        }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 700);
+      throw new Error(`AI provider HTTP ${response.status}: ${detail}`);
+    }
+    const data = await response.json();
+    const resultText = data?.choices?.[0]?.message?.content;
+    if (typeof resultText !== "string" || !resultText.trim()) {
+      throw new Error("Provider returned no text result.");
+    }
+    const usage = data.usage || {};
+    await env.DB.prepare(
+      "UPDATE task_runs SET status = 'SUCCEEDED', result = ?, input_tokens = ?, output_tokens = ?, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+    ).bind(resultText, usage.prompt_tokens ?? null, usage.completion_tokens ?? null, runId).run();
+    await env.DB.prepare(
+      "UPDATE tasks SET status = 'COMPLETED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+    ).bind(task.id).run();
+    await env.DB.prepare(
+      "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_SUCCEEDED', ?, ?)"
+    ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}`).run();
+    return `✅ Tugas ${shortId(task.id)} selesai oleh ${task.agent_name}.\\nModel: ${model}\\n\\nHASIL:\\n${resultText.slice(0, 3000)}`;
+  } catch (error) {
+    console.error("AI execution failed:", error);
+    const message = String(error?.message || error).slice(0, 900);
+    await env.DB.prepare(
+      "UPDATE task_runs SET status = 'FAILED', error_message = ?, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+    ).bind(message, runId).run();
+    await env.DB.prepare(
+      "UPDATE tasks SET status = 'FAILED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+    ).bind(task.id).run();
+    await env.DB.prepare(
+      "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_FAILED', 'SYSTEM', ?)"
+    ).bind(crypto.randomUUID(), task.id, `run=${runId}; ${message}`).run();
+    return `❌ Eksekusi gagal. Run: ${shortId(runId)}\\n${message}\\n\\nTugas ditandai FAILED; periksa konfigurasi provider atau coba setelah diperbaiki.`;
+  }
+}
+
+async function taskResult(env, chatId, short) {
+  const task = await env.DB.prepare(
+    "SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), `${short}%`).all();
+  if (!task.results?.length) return "Tugas tidak ditemukan.";
+  if (task.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const runs = await env.DB.prepare(
+    "SELECT status, model, result, error_message, started_at FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1"
+  ).bind(task.results[0].id).first();
+  if (!runs) return "Belum ada riwayat eksekusi untuk tugas ini.";
+  return runs.status === "SUCCEEDED"
+    ? `HASIL EKSEKUSI\\nStatus: ${runs.status}\\nModel: ${runs.model}\\n\\n${(runs.result || "").slice(0, 3000)}`
+    : `EKSEKUSI: ${runs.status}\\n${runs.error_message || "Belum ada hasil."}`;
+}
+
 async function handleMessage(update, env) {
   const message = update.message;
   if (!message?.chat?.id) return;
@@ -186,6 +301,12 @@ async function handleMessage(update, env) {
         break;
       case "/dispatch":
         reply = args ? await dispatchTask(env, chatId, args.split(/\s+/)[0]) : "Format: /dispatch <id>";
+        break;
+      case "/execute":
+        reply = args ? await executeTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /execute <id>";
+        break;
+      case "/taskresult":
+        reply = args ? await taskResult(env, chatId, args.split(/\\s+/)[0]) : "Format: /taskresult <id>";
         break;
       case "/taskinfo":
         reply = args ? await taskInfo(env, chatId, args.split(/\s+/)[0]) : "Format: /taskinfo <id>";
