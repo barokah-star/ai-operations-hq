@@ -20,6 +20,7 @@ Cloudflare Worker gateway and task command center for AI Operations HQ.
 - `/agents`, `/dispatch <id>`
 - `/execute <id>`, `/taskresult <id>`
 - `/deliver <task-id> <title | content>`, `/artifacts <task-id>`, `/artifactget <task-id> <artifact-id>`
+- `/ghstatus`, `/ghdraft <task-id> <path | title | content>`
 - `/provider`, `/providers`
 - `/prb <instruction>`, `/nara <instruction>`, `/report`
 
@@ -78,3 +79,16 @@ The Owner's zero-cost-first policy remains in force. No paid provider may be ena
 ## Task artifact ledger
 
 Draft deliverables can be stored against an Owner-owned task using `/deliver`. The content is limited to 7,000 characters per artifact and receives a SHA-256 digest. Use `/artifacts` to list task artifacts and `/artifactget` to retrieve one. Artifacts are stored as DRAFT and do not complete or approve a task. This is a storage/retrieval capability, not autonomous LLM execution or a GitHub file writer.
+
+## GitHub Draft Writer
+
+The optional GitHub integration creates a new branch from main, writes one new file, and opens a draft Pull Request. It never merges or deploys. Workspace path allowlist:
+- PRB: `workspaces/prb/`
+- NARA: `workspaces/nara/`
+- HQ: `artifacts/`
+
+Allowed file extensions are md, txt, json, and csv. Content is limited to 6,000 characters. Existing files are not overwritten because the Contents API write omits an existing-file SHA and fails on conflicts.
+
+To enable it, add a fine-grained GitHub token as the GitHub Actions repository secret `GITHUB_TOKEN`, scoped only to this repository with Contents: Read and write and Pull requests: Read and write. Do not send the token through Telegram or commit it. The deploy workflow transfers it to the Worker as a secret only when configured. Without it, `/ghstatus` reports not configured and `/ghdraft` makes no GitHub changes.
+
+A successful draft PR is not approved work. The Owner must review and merge it manually. Paid AI execution remains independent and disabled by default.
