@@ -18,6 +18,7 @@ jobs:
     env:
       TELEGRAM_CONFIGURED: ${{ secrets.BOT_TOKEN != '' && secrets.WEBHOOK_SECRET != '' }}
       AI_CONFIGURED: ${{ secrets.AI_API_KEY != '' && secrets.AI_MODEL != '' }}
+      GITHUB_CONFIGURED: ${{ secrets.GITHUB_TOKEN != '' }}
     defaults:
       run:
         working-directory: backend/telegram-worker
@@ -81,6 +82,14 @@ jobs:
           AI_API_URL: ${{ secrets.AI_API_URL }}
           AI_PROVIDER: ${{ secrets.AI_PROVIDER }}
           AI_API_MODE: ${{ secrets.AI_API_MODE }}
+
+      - name: Configure optional GitHub integration secret
+        if: env.GITHUB_CONFIGURED == 'true'
+        run: printf '%s' "$GITHUB_TOKEN" | npx wrangler secret put GITHUB_TOKEN
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Register Telegram webhook
         if: env.TELEGRAM_CONFIGURED == 'true'
