@@ -21,6 +21,7 @@ Cloudflare Worker gateway and task command center for AI Operations HQ.
 - `/work <instruction>`, `/workprb <instruction>`, `/worknara <instruction>`, `/workstatus`
 - `/remember <scope> <judul | informasi>`, `/memories <scope>`, `/forgetmemory <id>`
 - `/toolread <task-id> <tool | input>`, `/toolruns <task-id>`
+- `/subtask <parent-id> <instruksi>`, `/subtasks <parent-id>`
 - `/execute <id>`, `/taskresult <id>`
 - `/deliver <task-id> <title | content>`, `/artifacts <task-id>`, `/artifactget <task-id> <artifact-id>`
 - `/ghstatus`, `/ghdraft <task-id> <path | title | content>`
@@ -134,3 +135,7 @@ Migration `0011_agent_tool_runs.sql` adds an audit ledger for tool invocations. 
 The owner invokes these tools with `/toolread <task-id> <tool-name | input>`. Every call is scoped to a task owned by the Telegram caller and recorded in `agent_tool_runs` and `task_events`. Use `/toolruns <task-id>` to inspect recent invocation outcomes. Unknown tools are blocked. No write, merge, deploy, publication, customer messaging, billing or destructive action is exposed through this registry.
 
 This is the first safe tool-registry layer, not yet autonomous model tool-calling. The current model adapter still returns text and does not execute model-originated tool calls. Autonomous tool selection and multi-step tool loops remain future implementation work and must preserve the same allowlists and approval gates.
+
+## Parent-child task orchestration
+
+Migration `0012_task_dependencies.sql` records owner-scoped task dependencies. The Owner can create a child task under a parent with `/subtask <parent-id> <instruction>`, dispatch it independently, and inspect progress with `/subtasks <parent-id>`. Parent approval is blocked while any child remains outside `COMPLETED`. Child tasks inherit the parent's workspace and remain independently assigned/reviewed. This is explicit owner-directed decomposition; automatic model-generated delegation is not enabled yet.
