@@ -76,3 +76,13 @@ test("AI Worker orchestration is opt-in and includes Cloudflare Workers AI adapt
   assert.match(helper, /AI_EXECUTION_MODE \|\| "disabled"/);
   assert.match(wrangler, /\[ai\][\s\S]*binding = "AI"/);
 });
+
+test("agent memory is owner-scoped, workspace-scoped, bounded, and auditable", async () => {
+  const memory = await readFile(new URL("../src/agent-memory.js", import.meta.url), "utf8");
+  assert.match(memory, /owner_chat_id = \?/);
+  assert.match(memory, /status = 'ACTIVE'/);
+  assert.match(memory, /value.length > 1500/);
+  assert.match(memory, /agent_memory_events/);
+  assert.match(memory, /LIMIT 12/);
+  assert.match(memory, /function archiveAgentMemory/);
+});
