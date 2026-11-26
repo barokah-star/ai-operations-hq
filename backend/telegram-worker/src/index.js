@@ -311,9 +311,12 @@ async function approveTask(env, chatId, short) {
   const pendingChildren = await env.DB.prepare("SELECT COUNT(*) AS count FROM task_dependencies d JOIN tasks c ON c.id = d.child_task_id WHERE d.owner_chat_id = ? AND d.parent_task_id = ? AND c.status <> 'COMPLETED'").bind(String(chatId), task.id).first();
   if (Number(pendingChildren?.count || 0) > 0) return "Persetujuan parent diblokir: masih ada " + pendingChildren.count + " subtask belum COMPLETED. Lihat /subtasks " + task.id.slice(0,8) + ".";
 
-  const review = await env.DB.prepare("SELECT id, outcome FROM task_reviews WHERE task_id = ? ORDER BY created_at DESC LIMIT 1").bind(task.id).first();
-  if (!review || review.outcome !== "NEEDS_OWNER_REVIEW") return "Persetujuan ditolak. Jalankan /review dan pastikan hasilnya NEEDS_OWNER_REVIEW.";
-  await env.DB.prepare("UPDATE tasks SET status = 'COMPLETED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'WAITING_INPUT'").bind(task.id).run();
+  const latestRun = await env.DB.prepare("SELECT id, status, result FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1").bind(task.id).first();
+  const review = await env.DB.prepare("SELECT id, run_id, outcome FROM task_reviews WHERE task_id = ? ORDER BY created_at DESC LIMIT 1").bind(task.id).first();
+  if (!latestRun || latestRun.status !== "SUCCEEDED" || !latestRun.result?.trim()) return "Persetujuan ditolak. Belum ada eksekusi sukses terbaru yang dapat disetujui.";
+  if (!review || review.outcome !== "NEEDS_OWNER_REVIEW" || review.run_id !== latestRun.id) return "Persetujuan ditolak. Hasil terbaru belum memiliki QC review yang sesuai. Jalankan /review kembali.";
+  const updated = await env.DB.prepare("UPDATE tasks SET status = 'COMPLETED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_chat_id = ? AND status = 'WAITING_INPUT' RETURNING id").bind(task.id, String(chatId)).all();
+  if (updated.results?.length !== 1) return "Persetujuan gagal: status task berubah. Periksa /taskinfo sebelum mencoba lagi.";
   await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'OWNER_APPROVED', 'OWNER', ?)").bind(crypto.randomUUID(), task.id, "review=" + review.id).run();
   return "✅ Tugas " + shortId(task.id) + " disetujui Owner dan ditandai COMPLETED. Ini keputusan Owner, bukan klaim QC otomatis PASS.";
 }
