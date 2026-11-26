@@ -77,6 +77,7 @@ function helpText() {
     "/work <instruksi> - Buat, arahkan, dan jalankan tugas HQ jika AI aktif",
     "/workprb <instruksi> - Buat workflow produksi PRB bertahap",
     "/worknara <instruksi> - Buat workflow produksi Nara Quiet bertahap",
+    "/productionstatus <workflow-id> - Lihat seluruh tahap workflow produksi",
     "/workstatus - Status kesiapan mesin AI",
     "/remember <scope> <judul | informasi> - Simpan memori agent",
     "/memories <scope> - Lihat memori agent",
@@ -205,6 +206,36 @@ async function listTasks(env, chatId) {
   return "📋 10 TUGAS TERBARU\n\n" + result.results.map((t, i) =>
     `${i + 1}. [${shortId(t.id)}] ${t.workspace} · ${t.status}${t.agent_name ? ` · ${t.agent_name}` : ""}\n${t.title}`
   ).join("\n\n");
+}
+
+async function productionStatus(env, chatId, short) {
+  const roots = await env.DB.prepare(
+    "SELECT id, workspace, title, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), short + "%").all();
+  if (!roots.results?.length) return "Workflow tidak ditemukan.";
+  if (roots.results.length > 1) return "ID workflow ambigu. Gunakan lebih banyak karakter.";
+  const root = roots.results[0];
+  const rows = await env.DB.prepare(
+    "WITH RECURSIVE workflow_tasks(id, depth) AS (" +
+    " SELECT child_task_id, 1 FROM task_dependencies WHERE parent_task_id = ? AND owner_chat_id = ?" +
+    " UNION ALL" +
+    " SELECT d.child_task_id, wt.depth + 1 FROM task_dependencies d JOIN workflow_tasks wt ON d.parent_task_id = wt.id WHERE d.owner_chat_id = ?" +
+    ") " +
+    "SELECT t.id, t.title, t.status, a.name AS agent_name, " +
+    "(SELECT ar.title FROM task_artifacts ar WHERE ar.task_id = t.id ORDER BY ar.created_at DESC LIMIT 1) AS artifact_title " +
+    "FROM workflow_tasks wt JOIN tasks t ON t.id = wt.id LEFT JOIN agents a ON a.id = t.assigned_agent_id ORDER BY wt.depth"
+  ).bind(root.id, String(chatId), String(chatId)).all();
+  if (!rows.results?.length) return "Workflow " + root.id.slice(0,8) + " belum memiliki tahap produksi.";
+  const lines = rows.results.map((task, index) =>
+    (index + 1) + ". [" + task.id.slice(0,8) + "] " + task.title +
+    "\\n   Status: " + task.status + " · Agent: " + (task.agent_name || "Belum ditugaskan") +
+    (task.artifact_title ? "\\n   Artefak: " + task.artifact_title : "")
+  );
+  const completed = rows.results.filter(x => x.status === "COMPLETED").length;
+  return "🏭 PRODUCTION STATUS\\nWorkspace: " + root.workspace +
+    "\\nWorkflow: " + root.id.slice(0,8) +
+    "\\nProgress: " + completed + "/" + rows.results.length + " tahap disetujui\\n\\n" +
+    lines.join("\\n\\n");
 }
 
 async function taskInfo(env, chatId, short) {
@@ -815,6 +846,9 @@ async function handleMessage(update, env) {
         reply = "🏭 PRODUCTION WORKFLOW DIBUAT\nWorkspace: " + workspace + "\nBrief: " + args.slice(0, 220) + "\n\n" + stages.map(x => x.order + ". [" + x.id.slice(0,8) + "] " + x.title + "\n   Agent: " + x.agent + " · READY").join("\\n") + "\n\nAlur berurutan: selesaikan tahap, jalankan /review lalu /approve. Tahap berikutnya baru dapat dieksekusi setelah tahap sebelumnya disetujui.\nAI inference tetap mengikuti provider dan cost gate.";
         break;
       }
+      case "/productionstatus":
+        reply = args ? await productionStatus(env, chatId, args.split(/\\s+/)[0]) : "Format: /productionstatus <workflow-id>";
+        break;
       case "/task":
         if (!args) {
           reply = "Format: /task <instruksi>";
