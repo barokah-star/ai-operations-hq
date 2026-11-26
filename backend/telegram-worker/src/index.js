@@ -83,6 +83,7 @@ function helpText() {
     "/toolruns <task-id> - Lihat audit pemanggilan tool",
     "/subtask <parent-id> <instruksi> - Buat pekerjaan turunan",
     "/subtasks <parent-id> - Lihat pekerjaan turunan",
+    "/hqreport - Ringkasan operasional HQ",
     "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
     "/review <id> - Jalankan pemeriksaan QC dasar",
     "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
@@ -125,6 +126,23 @@ async function createTask(env, chatId, workspace, instruction) {
     "INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id) VALUES (?, ?, ?, ?, ?)"
   ).bind(id, workspace, title, instruction, String(chatId)).run();
   return id;
+}
+
+async function hqReport(env, chatId) {
+  const owner = String(chatId);
+  const totals = await env.DB.prepare("SELECT workspace, status, COUNT(*) AS count FROM tasks WHERE owner_chat_id = ? GROUP BY workspace, status ORDER BY workspace, status").bind(owner).all();
+  const recent = await env.DB.prepare("SELECT id, workspace, title, status, updated_at FROM tasks WHERE owner_chat_id = ? ORDER BY updated_at DESC LIMIT 5").bind(owner).all();
+  const runs = await env.DB.prepare("SELECT status, COUNT(*) AS count FROM task_runs r JOIN tasks t ON t.id = r.task_id WHERE t.owner_chat_id = ? GROUP BY status").bind(owner).all();
+  const count = (arr, key) => (arr || []).reduce((n, x) => n + (x[key] || 0), 0);
+  const taskTotal = count(totals.results, "count");
+  const runTotal = count(runs.results, "count");
+  const lines = ["AI OPERATIONS HQ · OWNER REPORT", "Total task: " + taskTotal, "Total execution run: " + runTotal, "", "WORKSPACE / STATUS"];
+  for (const row of (totals.results || [])) lines.push(row.workspace + " · " + row.status + ": " + row.count);
+  lines.push("", "5 AKTIVITAS TERBARU");
+  if (!recent.results?.length) lines.push("Belum ada aktivitas.");
+  else for (const row of recent.results) lines.push("[" + row.id.slice(0,8) + "] " + row.workspace + " · " + row.status + "\n" + row.title.slice(0,90));
+  lines.push("", "Catatan: laporan ini menghitung task dan run milik Owner Telegram ini saja.");
+  return lines.join("\n");
 }
 
 async function listTasks(env, chatId) {
@@ -790,6 +808,9 @@ async function handleMessage(update, env) {
       }
       case "/toolruns":
         reply = args ? await listOwnerToolRuns(env, chatId, args.split(/\\s+/)[0]) : "Format: /toolruns <task-id>";
+        break;
+      case "/hqreport":
+        reply = await hqReport(env, chatId);
         break;
       case "/subtask":
         reply = args ? await createSubtask(env, chatId, args) : "Format: /subtask <parent-id> <instruksi>";
