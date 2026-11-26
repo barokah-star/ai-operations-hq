@@ -415,7 +415,7 @@ async function dispatchTask(env, chatId, short) {
 
 async function callAIProvider(env, task) {
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
-  const model = env.AI_MODEL || (provider === "cloudflare-workers-ai" ? "@cf/google/gemma-4-26b-a4b-it" : "");
+  const model = env.AI_MODEL;
   const system = \`You are \${task.agent_name}, role: \${task.role}. \${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.\`;
   const user = `Workspace: ${task.workspace}\nRelevant owner-approved memory:\n${task.memory_context || "No stored memory."}\n\nTask: ${task.instruction}`;
 
@@ -456,13 +456,13 @@ async function callAIProvider(env, task) {
 async function workEngineStatus(env) {
   const provider = (env.AI_PROVIDER || "belum dipilih").toLowerCase();
   const mode = (env.AI_EXECUTION_MODE || "disabled").toLowerCase();
-  const ready = provider === "cloudflare-workers-ai" ? Boolean(env.AI) : Boolean(env.AI_API_KEY && env.AI_MODEL);
+  const ready = provider === "cloudflare-workers-ai" ? Boolean(env.AI && env.AI_MODEL) : Boolean(env.AI_API_KEY && env.AI_MODEL);
   return "AI WORK ENGINE\nProvider: " + provider + "\nExecution mode: " + mode + "\nBinding/API ready: " + (ready ? "YES" : "NO") + "\nAI execution: " + (ready && mode !== "disabled" ? "ARMED" : "OFF") + "\n\nWorkers AI memiliki free allocation 10.000 Neurons/hari. Pada Workers Paid, penggunaan di atas alokasi gratis dapat ditagihkan. Pastikan plan dan pemakaian sebelum mengaktifkan.";
 }
 
 async function executeTask(env, chatId, short) {
   const selectedProvider = (env.AI_PROVIDER || "openai").toLowerCase();
-  if (selectedProvider === "cloudflare-workers-ai" ? !env.AI : (!env.AI_API_KEY || !env.AI_MODEL)) {
+  if (selectedProvider === "cloudflare-workers-ai" ? (!env.AI || !env.AI_MODEL) : (!env.AI_API_KEY || !env.AI_MODEL)) {
     return "⚙️ Mesin AI belum siap. Binding/API belum tersedia. Tidak ada inference yang dipanggil.";
   }
 
@@ -485,7 +485,7 @@ async function executeTask(env, chatId, short) {
   task.memory_context = await getAgentMemoryContext(env, chatId, task.workspace, task.assigned_agent_id);
   const runId = crypto.randomUUID();
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
-  const model = env.AI_MODEL || (selectedProvider === "cloudflare-workers-ai" ? "@cf/google/gemma-4-26b-a4b-it" : "");
+  const model = env.AI_MODEL;
   await env.DB.prepare(
     "INSERT INTO task_runs (id, task_id, agent_id, status, provider, model) VALUES (?, ?, ?, 'RUNNING', ?, ?)"
   ).bind(runId, task.id, task.assigned_agent_id, provider, model).run();
@@ -545,7 +545,7 @@ async function budgetStatus(env) {
 async function providerStatus(env) {
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const cloudflare = provider === "cloudflare-workers-ai";
-  const model = env.AI_MODEL || (cloudflare ? "@cf/google/gemma-4-26b-a4b-it (default)" : "belum dipilih");
+  const model = env.AI_MODEL || "belum dipilih";
   const mode = cloudflare ? "native Workers AI binding" : (env.AI_API_MODE || "otomatis");
   const configured = cloudflare ? Boolean(env.AI && typeof env.AI.run === "function") : Boolean(env.AI_API_KEY && env.AI_MODEL && (env.AI_API_URL || provider === "openai"));
   return [
