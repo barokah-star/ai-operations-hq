@@ -854,21 +854,21 @@ async function handleMessage(update, env) {
       case "/work": {
         if (!args) { reply = "Format: /work <instruksi>"; break; }
         const id = await createTask(env, chatId, "HQ", args);
-        reply = "✅ Tugas HQ berhasil disimpan.\\nID: " + id + "\\nWorkspace: HQ\\nStatus: CREATED\\n\\nGunakan /dispatch " + id.slice(0,8) + " lalu /execute " + id.slice(0,8) + " jika mesin AI sudah aktif.";
+        reply = "✅ Tugas HQ berhasil disimpan.\nID: " + id + "\nWorkspace: HQ\nStatus: CREATED\n\nGunakan /dispatch " + id.slice(0,8) + " lalu /execute " + id.slice(0,8) + " jika mesin AI sudah aktif.";
         break;
       }
       case "/workprb":
       case "/worknara": {
-        if (!args) { reply = `Format: ${command} <instruksi>`; break; }
+        if (!args) { reply = \`Format: \${command} <instruksi>\`; break; }
         const workspace = command === "/workprb" ? "PRB" : "NARA";
         const id = await createTask(env, chatId, workspace, args);
         await env.DB.prepare("UPDATE tasks SET title = ?, status = 'COMPLETED' WHERE id = ? AND owner_chat_id = ?").bind("PRODUCTION WORKFLOW · " + workspace, id, String(chatId)).run();
         const stages = await createProductionWorkflow(env, chatId, { id, workspace }, args);
-        reply = "🏭 PRODUCTION WORKFLOW DIBUAT\\nWorkspace: " + workspace + "\\nBrief: " + args.slice(0, 220) + "\\n\\n" + stages.map(x => x.order + ". [" + x.id.slice(0,8) + "] " + x.title + "\\n   Agent: " + x.agent + " · READY").join("\\n") + "\\n\\nAlur berurutan: selesaikan tahap, jalankan /review lalu /approve. Tahap berikutnya baru dapat dieksekusi setelah tahap sebelumnya disetujui.\\nAI inference tetap mengikuti provider dan cost gate.";
+        reply = "🏭 PRODUCTION WORKFLOW DIBUAT\nWorkspace: " + workspace + "\nBrief: " + args.slice(0, 220) + "\n\n" + stages.map(x => x.order + ". [" + x.id.slice(0,8) + "] " + x.title + "\n   Agent: " + x.agent + " · READY").join("\n") + "\n\nAlur berurutan: selesaikan tahap, jalankan /review lalu /approve. Tahap berikutnya baru dapat dieksekusi setelah tahap sebelumnya disetujui.\nAI inference tetap mengikuti provider dan cost gate.";
         break;
       }
       case "/productionstatus":
-        reply = args ? await productionStatus(env, chatId, args.split(/\\s+/)[0]) : "Format: /productionstatus <workflow-id>";
+        reply = args ? await productionStatus(env, chatId, args.trim().split(/\s+/)[0]) : "Format: /productionstatus <workflow-id>";
         break;
       case "/task":
         if (!args) {
