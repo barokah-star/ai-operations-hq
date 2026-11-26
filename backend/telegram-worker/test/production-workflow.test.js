@@ -73,6 +73,10 @@ function createMockDb({ inactiveAgent } = {}) {
         },
       };
     },
+    async batch(batchStatements) {
+      statements.push(...batchStatements.map(x => ({ sql: x.sql, args: x.args })));
+      return batchStatements.map(() => ({ meta: { changes: 1 } }));
+    },
   };
 }
 
@@ -88,6 +92,8 @@ test("workflow creation assigns agents, stores criteria, and chains stages in or
   const dependencies = DB.statements.filter(x => x.sql.includes("INSERT INTO task_dependencies"));
   const events = DB.statements.filter(x => x.sql.includes("PRODUCTION_STAGE_CREATED"));
   assert.equal(inserts.length, 5);
+  assert.ok(DB.statements[0].sql.includes("UPDATE tasks SET title"));
+  assert.equal(DB.statements.length, 16);
   assert.equal(dependencies.length, 5);
   assert.equal(events.length, 5);
   assert.ok(inserts.every(x => x.sql.includes("acceptance_criteria")));
@@ -147,4 +153,15 @@ test("HQ /work remains a normal task command; production chains are PRB/NARA onl
   assert.match(routes, /case "\/worknara":/);
   assert.ok(routes.includes('.join("\\n")'));
   assert.match(source, /args\.trim\(\)\.split\(\/\\s\+\/\)\[0\]/);
+});
+
+test("workflow batch failure does not persist a partial chain", async () => {
+  const { createProductionWorkflow } = await import("../src/production-workflow.js");
+  const DB = createMockDb();
+  DB.batch = async () => { throw new Error("simulated atomic batch failure"); };
+  await assert.rejects(
+    createProductionWorkflow({ DB }, 12345, { id: "root", workspace: "PRB" }, "Test brief"),
+    /simulated atomic batch failure/
+  );
+  assert.equal(DB.statements.length, 0);
 });
