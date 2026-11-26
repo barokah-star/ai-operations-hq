@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
 const repairMigration = await readFile(new URL("../migrations/0007_bounded_repair.sql", import.meta.url), "utf8");
 const verificationMigration = await readFile(new URL("../migrations/0008_verification.sql", import.meta.url), "utf8");
+const artifactMigration = await readFile(new URL("../migrations/0009_task_artifacts.sql", import.meta.url), "utf8");
 
 test("Owner-facing recovery commands are registered", () => {
   for (const command of ["/diagnose", "/repairplan", "/repairlog", "/verify", "/verifylog"]) {
@@ -39,4 +40,15 @@ test("paid execution remains guarded by explicit policy and positive budget", ()
 
 test("sensitive deployment secrets are not hardcoded in Worker source", () => {
   assert.doesNotMatch(source, /(?:sk-[A-Za-z0-9]{20,}|\d{8,}:AA[A-Za-z0-9_-]{20,})/);
+});
+
+test("task artifacts are owner-scoped, bounded, hashed, and remain drafts", () => {
+  for (const command of ["/deliver", "/artifacts", "/artifactget"]) {
+    assert.ok(source.includes('case "' + command + '"'), "missing command " + command);
+  }
+  assert.match(source, /content\.length > 7000/);
+  assert.match(source, /crypto\.subtle\.digest\("SHA-256"/);
+  assert.match(source, /created_by\) VALUES \(\?, \?, \?, \?, \?, 'OWNER'\)/);
+  assert.match(artifactMigration, /status TEXT NOT NULL DEFAULT 'DRAFT'/);
+  assert.match(artifactMigration, /content_sha256 TEXT NOT NULL/);
 });
