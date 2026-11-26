@@ -3,6 +3,7 @@ import { executeOwnerReadTool, listOwnerToolRuns } from "./tool-registry.js";
 import { rememberAgent, listAgentMemory, archiveAgentMemory, getAgentMemoryContext } from "./agent-memory.js";
 import { githubDraftStatus, createGithubDraft } from "./github-drafts.js";
 import { getProductionSystemPrompt, getProductionPackageLabel } from "./content-production.js";
+import { createProductionWorkflow } from "./production-workflow.js";
 
 const API = "https://api.telegram.org";
 
@@ -74,8 +75,8 @@ function helpText() {
     "/status - Status sistem",
     "/task <instruksi> - Buat dan simpan tugas",
     "/work <instruksi> - Buat, arahkan, dan jalankan tugas HQ jika AI aktif",
-    "/workprb <instruksi> - Jalankan alur kerja workspace PRB",
-    "/worknara <instruksi> - Jalankan alur kerja workspace Nara Quiet",
+    "/workprb <instruksi> - Buat workflow produksi PRB bertahap",
+    "/worknara <instruksi> - Buat workflow produksi Nara Quiet bertahap",
     "/workstatus - Status kesiapan mesin AI",
     "/remember <scope> <judul | informasi> - Simpan memori agent",
     "/memories <scope> - Lihat memori agent",
@@ -603,6 +604,12 @@ async function executeTask(env, chatId, short) {
   if (!["READY", "REVISION"].includes(task.status) || !task.assigned_agent_id) {
     return "Tugas belum siap dieksekusi. Jalankan /dispatch <id> terlebih dahulu.";
   }
+  const dependency = await env.DB.prepare(
+    "SELECT p.id, p.status, p.title FROM task_dependencies d JOIN tasks p ON p.id = d.parent_task_id WHERE d.child_task_id = ? AND d.owner_chat_id = ? LIMIT 1"
+  ).bind(task.id, String(chatId)).first();
+  if (dependency && dependency.status !== "COMPLETED") {
+    return "⛔ Tahap ini masih terkunci. Selesaikan dan setujui tahap sebelumnya [" + dependency.id.slice(0,8) + "] terlebih dahulu. Status: " + dependency.status;
+  }
 
   task.memory_context = await getAgentMemoryContext(env, chatId, task.workspace, task.assigned_agent_id);
   const runId = crypto.randomUUID();
@@ -793,9 +800,9 @@ async function handleMessage(update, env) {
         if (!args) { reply = `Format: ${command} <instruksi>`; break; }
         const workspace = command === "/workprb" ? "PRB" : command === "/worknara" ? "NARA" : "HQ";
         const id = await createTask(env, chatId, workspace, args);
-        const routed = await dispatchTask(env, chatId, id.slice(0, 8));
-        const executed = await executeTask(env, chatId, id.slice(0, 8));
-        reply = `🚀 WORKFLOW DIMULAI\nTugas: ${id.slice(0, 8)}\nWorkspace: ${workspace}\n\n${routed}\n\n${executed}`;
+        await env.DB.prepare("UPDATE tasks SET title = ?, status = 'COMPLETED' WHERE id = ? AND owner_chat_id = ?").bind("PRODUCTION WORKFLOW · " + workspace, id, String(chatId)).run();
+        const stages = await createProductionWorkflow(env, chatId, { id, workspace }, args);
+        reply = "🏭 PRODUCTION WORKFLOW DIBUAT\\nWorkspace: " + workspace + "\\nBrief: " + args.slice(0, 220) + "\\n\\n" + stages.map(x => x.order + ". [" + x.id.slice(0,8) + "] " + x.title + "\\n   Agent: " + x.agent + " · READY").join("\\n") + "\\n\\nAlur berurutan: selesaikan tahap, jalankan /review lalu /approve. Tahap berikutnya baru dapat dieksekusi setelah tahap sebelumnya disetujui.\\nAI inference tetap mengikuti provider dan cost gate.";
         break;
       }
       case "/task":
