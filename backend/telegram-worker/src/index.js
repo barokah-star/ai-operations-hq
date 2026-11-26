@@ -69,6 +69,8 @@ function helpText() {
     "/task <instruksi> - Buat dan simpan tugas",
     "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
     "/review <id> - Jalankan pemeriksaan QC dasar",
+    "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
+    "/reject <id> <alasan> - Kembalikan tugas untuk revisi",
     "/tasks - Lihat 10 tugas terbaru",
     "/agents - Lihat daftar AI Agent terdaftar",
     "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
@@ -194,6 +196,31 @@ async function reviewTask(env, chatId, short) {
     (outcome === "NEEDS_OWNER_REVIEW" ? "\n\nBelum PASS. Owner harus memeriksa hasil terhadap kriteria." : "");
 }
 
+async function approveTask(env, chatId, short) {
+  const rows = await env.DB.prepare("SELECT id, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const task = rows.results[0];
+  if (task.status !== "WAITING_INPUT") return "Tugas tidak sedang menunggu persetujuan Owner.";
+  const review = await env.DB.prepare("SELECT id, outcome FROM task_reviews WHERE task_id = ? ORDER BY created_at DESC LIMIT 1").bind(task.id).first();
+  if (!review || review.outcome !== "NEEDS_OWNER_REVIEW") return "Persetujuan ditolak. Jalankan /review dan pastikan hasilnya NEEDS_OWNER_REVIEW.";
+  await env.DB.prepare("UPDATE tasks SET status = 'COMPLETED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'WAITING_INPUT'").bind(task.id).run();
+  await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'OWNER_APPROVED', 'OWNER', ?)").bind(crypto.randomUUID(), task.id, "review=" + review.id).run();
+  return "✅ Tugas " + shortId(task.id) + " disetujui Owner dan ditandai COMPLETED. Ini keputusan Owner, bukan klaim QC otomatis PASS.";
+}
+
+async function rejectTask(env, chatId, input) {
+  const parts = input.trim().split(/\s+/); const short = parts.shift(); const reason = parts.join(" ").trim();
+  if (!short || !reason) return "Format: /reject <id> <alasan revisi>";
+  const rows = await env.DB.prepare("SELECT id, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const task = rows.results[0];
+  if (task.status !== "WAITING_INPUT") return "Tugas tidak sedang menunggu pemeriksaan Owner.";
+  await env.DB.prepare("UPDATE tasks SET status = 'REVISION', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'WAITING_INPUT'").bind(task.id).run();
+  await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'OWNER_REVISION_REQUESTED', 'OWNER', ?)").bind(crypto.randomUUID(), task.id, reason.slice(0, 1000)).run();
+  return "📝 Tugas " + shortId(task.id) + " dikembalikan untuk revisi.\nAlasan: " + reason.slice(0, 1000);
+}
 async function cancelTask(env, chatId, short) {
   const result = await env.DB.prepare(
     "UPDATE tasks SET status = 'CANCELLED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE owner_chat_id = ? AND id LIKE ? AND status IN ('CREATED', 'READY', 'WAITING_INPUT') RETURNING id"
@@ -234,7 +261,7 @@ async function dispatchTask(env, chatId, short) {
   if (!matches.results?.length) return "Tugas tidak ditemukan. Gunakan /tasks untuk melihat ID.";
   if (matches.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas. Gunakan lebih banyak karakter ID.";
   const task = matches.results[0];
-  if (!["CREATED", "READY"].includes(task.status)) {
+  if (!["CREATED", "READY", "REVISION"].includes(task.status)) {
     return `Tugas ${shortId(task.id)} berstatus ${task.status} dan tidak bisa didispatch.`;
   }
   const agentId = chooseAgent(task.workspace, task.instruction);
@@ -331,7 +358,7 @@ async function executeTask(env, chatId, short) {
   if (!matches.results?.length) return "Tugas tidak ditemukan. Gunakan /tasks.";
   if (matches.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas. Gunakan lebih banyak karakter.";
   const task = matches.results[0];
-  if (task.status !== "READY" || !task.assigned_agent_id) {
+  if (!["READY", "REVISION"].includes(task.status) || !task.assigned_agent_id) {
     return "Tugas belum siap dieksekusi. Jalankan /dispatch <id> terlebih dahulu.";
   }
 
@@ -470,6 +497,12 @@ async function handleMessage(update, env) {
         break;
       case "/review":
         reply = args ? await reviewTask(env, chatId, args.split(/\s+/)[0]) : "Format: /review <id>";
+        break;
+      case "/approve":
+        reply = args ? await approveTask(env, chatId, args.split(/\s+/)[0]) : "Format: /approve <id>";
+        break;
+      case "/reject":
+        reply = args ? await rejectTask(env, chatId, args) : "Format: /reject <id> <alasan revisi>";
         break;
       case "/tasks":
         reply = await listTasks(env, chatId);
