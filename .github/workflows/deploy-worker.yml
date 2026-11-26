@@ -67,6 +67,9 @@ jobs:
           if [ -n "$AI_PROVIDER" ]; then
             printf '%s' "$AI_PROVIDER" | npx wrangler secret put AI_PROVIDER
           fi
+          if [ -n "$AI_API_MODE" ]; then
+            printf '%s' "$AI_API_MODE" | npx wrangler secret put AI_API_MODE
+          fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -74,6 +77,7 @@ jobs:
           AI_MODEL: ${{ secrets.AI_MODEL }}
           AI_API_URL: ${{ secrets.AI_API_URL }}
           AI_PROVIDER: ${{ secrets.AI_PROVIDER }}
+          AI_API_MODE: ${{ secrets.AI_API_MODE }}
 
       - name: Register Telegram webhook
         if: env.TELEGRAM_CONFIGURED == 'true'
