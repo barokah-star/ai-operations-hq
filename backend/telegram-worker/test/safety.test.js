@@ -91,10 +91,33 @@ test("read-only tool registry enforces task ownership and path allowlists", asyn
   const tools = await readFile(new URL("../src/tool-registry.js", import.meta.url), "utf8");
   assert.match(tools, /owner_chat_id = \?/);
   assert.ok(tools.includes("workspaces/prb/") && tools.includes("workspaces/nara/"));
-  assert.ok(tools.includes("workspaces/prb/") && tools.includes("workspaces/nara/"));
   assert.ok(tools.includes("artifacts/"));
   assert.match(tools, /Tool is not in the read-only allowlist/);
   assert.match(tools, /agent_tool_runs/);
   assert.match(tools, /MAX_FILE_CHARS = 8000/);
   assert.match(tools, /MAX_ARTIFACT_CHARS = 3500/);
+});
+
+test("task dependencies are owner-scoped and parent approval checks unfinished children", async () => {
+  const dependencies = await readFile(new URL("../src/task-dependencies.js", import.meta.url), "utf8");
+  const helper = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(dependencies, /owner_chat_id = \?/);
+  assert.match(dependencies, /task_dependencies/);
+  assert.match(helper, /c\.status <> 'COMPLETED'/);
+  assert.match(helper, /Persetujuan parent diblokir/);
+});
+
+test("QC checks artifact SHA-256 integrity and never claims semantic PASS", async () => {
+  const helper = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(helper, /crypto\.subtle\.digest\("SHA-256"/);
+  assert.match(helper, /integrityFailures/);
+  assert.match(helper, /Pemeriksaan semantik belum otomatis tersedia/);
+  assert.match(helper, /NEEDS_OWNER_REVIEW/);
+});
+
+test("HQ report is scoped to the Telegram owner", async () => {
+  const helper = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(helper, /async function hqReport/);
+  assert.match(helper, /WHERE owner_chat_id = \?/);
+  assert.match(helper, /case "\/hqreport"/);
 });
