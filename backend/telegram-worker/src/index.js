@@ -69,6 +69,10 @@ function helpText() {
     "/help - Bantuan",
     "/status - Status sistem",
     "/task <instruksi> - Buat dan simpan tugas",
+    "/work <instruksi> - Buat, arahkan, dan jalankan tugas HQ jika AI aktif",
+    "/workprb <instruksi> - Jalankan alur kerja workspace PRB",
+    "/worknara <instruksi> - Jalankan alur kerja workspace Nara Quiet",
+    "/workstatus - Status kesiapan mesin AI",
     "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
     "/review <id> - Jalankan pemeriksaan QC dasar",
     "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
@@ -407,79 +411,62 @@ async function dispatchTask(env, chatId, short) {
 
 async function callAIProvider(env, task) {
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
+  const model = env.AI_MODEL || (provider === "cloudflare-workers-ai" ? "@cf/google/gemma-4-26b-a4b-it" : "");
+  const system = \`You are \${task.agent_name}, role: \${task.role}. \${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.\`;
+  const user = \`Workspace: \${task.workspace}\nTask: \${task.instruction}\`;
+
+  if (provider === "cloudflare-workers-ai") {
+    if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding env.AI tidak tersedia.");
+    const data = await env.AI.run(model, {
+      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      max_tokens: 1200,
+      temperature: 0.2,
+    });
+    const result = data?.response || data?.choices?.[0]?.message?.content || data?.result;
+    if (typeof result !== "string" || !result.trim()) throw new Error("Workers AI mengembalikan format respons tanpa teks.");
+    const usage = data?.usage || {};
+    return { result, model, provider, inputTokens: usage.prompt_tokens ?? null, outputTokens: usage.completion_tokens ?? null };
+  }
+
   const mode = (env.AI_API_MODE || (provider === "openai" ? "responses" : "chat_completions")).toLowerCase();
-  const model = env.AI_MODEL;
-  const apiUrl = env.AI_API_URL || (provider === "openai"
-    ? "https://api.openai.com/v1/responses"
-    : "");
+  const apiUrl = env.AI_API_URL || (provider === "openai" ? "https://api.openai.com/v1/responses" : "");
   if (!apiUrl) throw new Error("AI_API_URL belum dikonfigurasi untuk provider ini.");
-
-  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Provide a useful deliverable and next steps. You have no external tools in this run.`;
-  const user = `Workspace: ${task.workspace}\nTask: ${task.instruction}`;
   const body = mode === "responses"
-    ? {
-        model,
-        instructions: system,
-        input: [{ role: "user", content: user }],
-        max_output_tokens: 1200,
-        store: false,
-      }
-    : {
-        model,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-        max_tokens: 1200,
-        temperature: 0.2,
-      };
-
+    ? { model, instructions: system, input: [{ role: "user", content: user }], max_output_tokens: 1200, store: false }
+    : { model, messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens: 1200, temperature: 0.2 };
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 45000);
   let response;
   try {
-    response = await fetch(apiUrl, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "authorization": `Bearer ${env.AI_API_KEY}`,
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timeout);
-  }
-  if (!response.ok) {
-    const detail = (await response.text()).slice(0, 700);
-    throw new Error(`AI provider HTTP ${response.status}: ${detail}`);
-  }
+    response = await fetch(apiUrl, { method: "POST", headers: { "content-type": "application/json", "authorization": \`Bearer \${env.AI_API_KEY}\` }, body: JSON.stringify(body), signal: controller.signal });
+  } finally { clearTimeout(timeout); }
+  if (!response.ok) throw new Error(\`AI provider HTTP \${response.status}: \${(await response.text()).slice(0, 700)}\`);
   const data = await response.json();
   const result = mode === "responses"
     ? (data?.output_text || (data?.output || []).flatMap(item => item.content || []).filter(part => part.type === "output_text").map(part => part.text).join("\n"))
     : data?.choices?.[0]?.message?.content;
-  if (typeof result !== "string" || !result.trim()) {
-    throw new Error("Provider returned no text result or used an unsupported response format.");
-  }
+  if (typeof result !== "string" || !result.trim()) throw new Error("Provider returned no text result or used an unsupported response format.");
   const usage = data.usage || {};
-  return {
-    result,
-    model,
-    provider,
-    inputTokens: usage.input_tokens ?? usage.prompt_tokens ?? null,
-    outputTokens: usage.output_tokens ?? usage.completion_tokens ?? null,
-  };
+  return { result, model, provider, inputTokens: usage.input_tokens ?? usage.prompt_tokens ?? null, outputTokens: usage.output_tokens ?? usage.completion_tokens ?? null };
+}
+async function workEngineStatus(env) {
+  const provider = (env.AI_PROVIDER || "belum dipilih").toLowerCase();
+  const mode = (env.AI_EXECUTION_MODE || "disabled").toLowerCase();
+  const ready = provider === "cloudflare-workers-ai" ? Boolean(env.AI) : Boolean(env.AI_API_KEY && env.AI_MODEL);
+  return "AI WORK ENGINE\nProvider: " + provider + "\nExecution mode: " + mode + "\nBinding/API ready: " + (ready ? "YES" : "NO") + "\nAI execution: " + (ready && mode !== "disabled" ? "ARMED" : "OFF") + "\n\nWorkers AI memiliki free allocation 10.000 Neurons/hari. Pada Workers Paid, penggunaan di atas alokasi gratis dapat ditagihkan. Pastikan plan dan pemakaian sebelum mengaktifkan.";
 }
 
 async function executeTask(env, chatId, short) {
-  if (!env.AI_API_KEY || !env.AI_MODEL) {
-    return "⚙️ Mesin eksekusi siap, tetapi provider AI belum dikonfigurasi. Belum ada API yang dipanggil dan tidak ada biaya API. Kita tetap di mode Rp0 sampai Owner menyetujui upgrade.";
+  const selectedProvider = (env.AI_PROVIDER || "openai").toLowerCase();
+  if (selectedProvider === "cloudflare-workers-ai" ? !env.AI : (!env.AI_API_KEY || !env.AI_MODEL)) {
+    return "⚙️ Mesin AI belum siap. Binding/API belum tersedia. Tidak ada inference yang dipanggil.";
   }
 
   const policy = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
   const executionMode = (env.AI_EXECUTION_MODE || "disabled").toLowerCase();
   if (executionMode === "paid" && (!policy?.paid_execution_enabled || Number(policy?.monthly_budget_usd || 0) <= 0)) return "COST CONTROLLER: eksekusi diblokir. Persetujuan berbayar belum aktif dan budget masih $0. Tidak ada API dipanggil.";
-  if (executionMode !== "free" && executionMode !== "paid") return "COST CONTROLLER: eksekusi AI masih OFF. Tidak ada API dipanggil.";
+  if (selectedProvider === "cloudflare-workers-ai" && executionMode !== "cloudflare_free") return "COST CONTROLLER: Workers AI hanya berjalan saat AI_EXECUTION_MODE=cloudflare_free. Tidak ada inference dijalankan.";
+  if (selectedProvider !== "cloudflare-workers-ai" && executionMode !== "free" && executionMode !== "paid") return "COST CONTROLLER: eksekusi AI masih OFF. Tidak ada API dipanggil.";
   const matches = await env.DB.prepare(
     "SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
   ).bind(String(chatId), `${short}%`).all();
@@ -662,6 +649,17 @@ async function handleMessage(update, env) {
       case "/status":
         reply = "🟢 AI Operations HQ\n\nTelegram Gateway: ONLINE\nBackend: ONLINE\nDatabase D1: TERHUBUNG\nTask Manager: AKTIF\nAI execution: BELUM AKTIF\nQuality Control: BASELINE AKTIF (review owner diperlukan)";
         break;
+      case "/work":
+      case "/workprb":
+      case "/worknara": {
+        if (!args) { reply = `Format: ${command} <instruksi>`; break; }
+        const workspace = command === "/workprb" ? "PRB" : command === "/worknara" ? "NARA" : "HQ";
+        const id = await createTask(env, chatId, workspace, args);
+        const routed = await dispatchTask(env, chatId, id.slice(0, 8));
+        const executed = await executeTask(env, chatId, id.slice(0, 8));
+        reply = `🚀 WORKFLOW DIMULAI\nTugas: ${id.slice(0, 8)}\nWorkspace: ${workspace}\n\n${routed}\n\n${executed}`;
+        break;
+      }
       case "/task":
         if (!args) {
           reply = "Format: /task <instruksi>";
@@ -722,6 +720,9 @@ async function handleMessage(update, env) {
         break;
       case "/execute":
         reply = args ? await executeTask(env, chatId, args.split(/\s+/)[0]) : "Format: /execute <id>";
+        break;
+      case "/workstatus":
+        reply = await workEngineStatus(env);
         break;
       case "/provider":
         reply = await providerStatus(env);
