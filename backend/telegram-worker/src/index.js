@@ -1,3 +1,4 @@
+import { rememberAgent, listAgentMemory, archiveAgentMemory, getAgentMemoryContext } from "./agent-memory.js";
 import { githubDraftStatus, createGithubDraft } from "./github-drafts.js";
 
 const API = "https://api.telegram.org";
@@ -73,6 +74,9 @@ function helpText() {
     "/workprb <instruksi> - Jalankan alur kerja workspace PRB",
     "/worknara <instruksi> - Jalankan alur kerja workspace Nara Quiet",
     "/workstatus - Status kesiapan mesin AI",
+    "/remember <scope> <judul | informasi> - Simpan memori agent",
+    "/memories <scope> - Lihat memori agent",
+    "/forgetmemory <id> - Arsipkan memori agent",
     "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
     "/review <id> - Jalankan pemeriksaan QC dasar",
     "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
@@ -478,6 +482,7 @@ async function executeTask(env, chatId, short) {
     return "Tugas belum siap dieksekusi. Jalankan /dispatch <id> terlebih dahulu.";
   }
 
+  task.memory_context = await getAgentMemoryContext(env, chatId, task.workspace, task.assigned_agent_id);
   const runId = crypto.randomUUID();
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const model = env.AI_MODEL || (selectedProvider === "cloudflare-workers-ai" ? "@cf/google/gemma-4-26b-a4b-it" : "");
@@ -730,6 +735,15 @@ async function handleMessage(update, env) {
         break;
       case "/workstatus":
         reply = await workEngineStatus(env);
+        break;
+      case "/remember":
+        reply = args ? await rememberAgent(env, chatId, args) : "Format: /remember <scope> <judul | informasi>";
+        break;
+      case "/memories":
+        reply = await listAgentMemory(env, chatId, args || "hq");
+        break;
+      case "/forgetmemory":
+        reply = args ? await archiveAgentMemory(env, chatId, args.split(/\s+/)[0]) : "Format: /forgetmemory <id>";
         break;
       case "/provider":
         reply = await providerStatus(env);
