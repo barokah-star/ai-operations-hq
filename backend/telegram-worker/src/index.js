@@ -84,6 +84,7 @@ function helpText() {
     "/subtask <parent-id> <instruksi> - Buat pekerjaan turunan",
     "/subtasks <parent-id> - Lihat pekerjaan turunan",
     "/hqreport - Ringkasan operasional HQ",
+    "/revisions <task-id> - Lihat riwayat revisi",
     "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
     "/review <id> - Jalankan pemeriksaan QC dasar",
     "/approve <id> - Setujui tugas setelah pemeriksaan Owner",
@@ -126,6 +127,16 @@ async function createTask(env, chatId, workspace, instruction) {
     "INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id) VALUES (?, ?, ?, ?, ?)"
   ).bind(id, workspace, title, instruction, String(chatId)).run();
   return id;
+}
+
+async function revisionHistory(env, chatId, short) {
+  const tasks = await env.DB.prepare("SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+  if (!tasks.results?.length) return "Tugas tidak ditemukan.";
+  if (tasks.results.length > 1) return "ID tugas ambigu.";
+  const task = tasks.results[0];
+  const rows = await env.DB.prepare("SELECT revision_number, reason, status, created_at, resolved_at FROM task_revision_requests WHERE task_id = ? AND owner_chat_id = ? ORDER BY revision_number DESC LIMIT 10").bind(task.id, String(chatId)).all();
+  if (!rows.results?.length) return "Belum ada riwayat revisi untuk task ini.";
+  return "RIWAYAT REVISI " + task.id.slice(0,8) + "\n\n" + rows.results.map(x => "#" + x.revision_number + " · " + x.status + "\nAlasan: " + x.reason + "\nDibuat: " + x.created_at + (x.resolved_at ? "\nSelesai: " + x.resolved_at : "")).join("\n\n");
 }
 
 async function hqReport(env, chatId) {
@@ -276,9 +287,14 @@ async function rejectTask(env, chatId, input) {
   if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
   const task = rows.results[0];
   if (task.status !== "WAITING_INPUT") return "Tugas tidak sedang menunggu pemeriksaan Owner.";
+  const priorRun = await env.DB.prepare("SELECT id FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1").bind(task.id).first();
+  const revisionCount = await env.DB.prepare("SELECT COALESCE(MAX(revision_number), 0) AS n FROM task_revision_requests WHERE task_id = ?").bind(task.id).first();
+  const revisionNumber = Number(revisionCount?.n || 0) + 1;
+  const revisionId = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO task_revision_requests (id, task_id, owner_chat_id, prior_run_id, reason, revision_number) VALUES (?, ?, ?, ?, ?, ?)").bind(revisionId, task.id, String(chatId), priorRun?.id || null, reason.slice(0, 1000), revisionNumber).run();
   await env.DB.prepare("UPDATE tasks SET status = 'REVISION', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'WAITING_INPUT'").bind(task.id).run();
-  await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'OWNER_REVISION_REQUESTED', 'OWNER', ?)").bind(crypto.randomUUID(), task.id, reason.slice(0, 1000)).run();
-  return "📝 Tugas " + shortId(task.id) + " dikembalikan untuk revisi.\nAlasan: " + reason.slice(0, 1000);
+  await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'OWNER_REVISION_REQUESTED', 'OWNER', ?)").bind(crypto.randomUUID(), task.id, "revision=" + revisionNumber + "; id=" + revisionId + "; " + reason.slice(0, 1000)).run();
+  return "📝 Tugas " + shortId(task.id) + " dikembalikan untuk revisi #" + revisionNumber + ".\nRevision ID: " + revisionId.slice(0,8) + "\nAlasan: " + reason.slice(0, 1000);
 }
 
 function classifyExecutionError(message) {
@@ -566,6 +582,7 @@ async function executeTask(env, chatId, short) {
     await env.DB.prepare(
       "UPDATE tasks SET status = 'WAITING_INPUT', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
     ).bind(task.id).run();
+    await env.DB.prepare("UPDATE task_revision_requests SET status = 'RESOLVED', resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE task_id = ? AND status IN ('OPEN','IN_PROGRESS')").bind(task.id).run();
     await env.DB.prepare(
       "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_SUCCEEDED', ?, ?)"
     ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; provider=${output.provider}; model=${output.model}`).run();
@@ -808,6 +825,9 @@ async function handleMessage(update, env) {
       }
       case "/toolruns":
         reply = args ? await listOwnerToolRuns(env, chatId, args.split(/\\s+/)[0]) : "Format: /toolruns <task-id>";
+        break;
+      case "/revisions":
+        reply = args ? await revisionHistory(env, chatId, args.split(/\s+/)[0]) : "Format: /revisions <task-id>";
         break;
       case "/hqreport":
         reply = await hqReport(env, chatId);
