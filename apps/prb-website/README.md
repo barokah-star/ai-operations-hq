@@ -4,7 +4,7 @@ Website statis responsif untuk Pangkas Rambut Barokah. Dibangun tanpa framework 
 
 ## Preview lokal
 
-Buka `index.html` di browser. Untuk pengujian yang lebih konsisten, jalankan server statis lokal dari folder ini, misalnya:
+Buka `index.html` di browser. Untuk pengujian yang lebih konsisten, jalankan server statis lokal dari folder ini:
 
 ```bash
 python -m http.server 8000
@@ -27,7 +27,7 @@ Jangan deploy branch eksperimen sebelum Owner menyetujui isi website dan data bi
 
 ## Data yang harus dikonfirmasi sebelum publikasi
 
-- Nomor WhatsApp resmi tiap cabang.
+- Nomor kontak resmi tiap cabang.
 - Alamat lengkap dan pin Google Maps tiap cabang.
 - Jam operasional dan hari libur tiap cabang.
 - Daftar layanan dan harga final per cabang.
@@ -36,7 +36,8 @@ Jangan deploy branch eksperimen sebelum Owner menyetujui isi website dan data bi
 
 ## Batasan V1
 
-- Website ini statis. Belum ada backend, booking, login, database pelanggan, POS, atau dashboard.
+- Website ini statis. Belum ada backend atau sistem pencatatan internal.
+- Tidak ada booking, login pelanggan, atau database pelanggan.
 - Tidak ada formulir yang berpura-pura mengirim pesan.
 - Alamat, nomor telepon, dan harga yang belum terverifikasi tidak dibuat-buat.
 - Harga yang ditampilkan saat ini merupakan data yang diketahui untuk cabang Teluk Gong dan harus diverifikasi sebelum publikasi.
@@ -44,9 +45,9 @@ Jangan deploy branch eksperimen sebelum Owner menyetujui isi website dan data bi
 ## Rencana pengembangan
 
 1. V1: website profil, layanan, cabang, dan kontak setelah data terverifikasi.
-2. V1.1: tombol WhatsApp dan Google Maps per cabang.
-3. V2: booking/antrean sederhana.
-4. V3: dashboard internal dan data pelanggan dengan kontrol privasi.
-5. V4: integrasi PRB POS dan laporan cabang.
+2. V1.1: tombol kontak dan Google Maps per cabang.
+3. V2: pencatatan harian internal untuk transaksi, pemasukan, pengeluaran, kas, dan setoran.
+4. V3: dashboard privat multi-cabang dengan laporan pemilik.
+5. V4: fitur POS sederhana dan ekspor laporan.
 
-Setiap tahap harus tetap bisa berjalan tanpa memaksa migrasi ulang website.
+Fokus sistem internal adalah pencatatan usaha, bukan booking atau pengumpulan data pelanggan. Setiap tahap harus tetap bisa berjalan tanpa memaksa migrasi ulang website.
