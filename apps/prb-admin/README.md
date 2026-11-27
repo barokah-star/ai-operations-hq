@@ -1,40 +1,26 @@
-# PRB Admin V1 Prototype
+# PRB Admin Cloud Recordkeeping
 
-A mobile-friendly, browser-only recordkeeping prototype for PRB's three branches.
+Mobile-friendly internal recordkeeping UI served by the existing Cloudflare Worker at `/admin/`.
 
-## Open locally
+## Current behavior
+- Login uses an HttpOnly, Secure, SameSite=Strict session cookie. Session duration: 8 hours.
+- Income, cash entries, branch prices, and barber lists are read/written through the same-origin `/api/prb/*` API and stored in Cloudflare D1.
+- Income totals are recomputed and validated by the API.
+- History deletion is performed against D1.
+- JSON export downloads the currently loaded cloud records.
+- No browser localStorage is used for business records.
+- QRIS image upload is intentionally not shown yet. Add object storage (e.g. R2) only after explicit configuration and cost review.
+- Import/restore, pagination, role-based users, login rate limiting, and audit attribution are not implemented yet.
 
-Open `index.html` in a modern browser, or run:
+## Worker configuration required
+Set Worker secrets:
+- `PRB_ADMIN_PASSWORD`
+- `PRB_ADMIN_SESSION_SECRET` (at least 32 characters)
 
-```bash
-python -m http.server 8001
-```
+Set Worker variable:
+- `PRB_ADMIN_ALLOWED_ORIGINS` to the exact Admin origin, for example `https://your-worker-domain.workers.dev`. Do not include a trailing slash. For custom domains, use the exact origin users will visit.
 
-Then visit `http://localhost:8001`.
+The D1 migration `0015_prb_recordkeeping.sql` must be applied before production use. The existing deploy workflow applies migrations only on the `main` branch or manual workflow dispatch. This feature branch/PR does not deploy or apply remote migrations.
 
-## Included
-
-- Daily barber revenue entry by adult, child, bald, and (where enabled) black hair coloring counts.
-- Separate cash and QRIS amounts.
-- Branch-specific editable prices.
-- Upload and preview one QRIS image per branch.
-- Cash-in and cash-out notes.
-- History filters by branch, month, and record type.
-- Monthly and yearly revenue summaries, including barber summaries.
-- JSON export/import backup.
-
-## Important storage limitation
-
-This prototype stores data in the browser's localStorage on the current device/browser only. It does not sync across devices, provide user accounts, or guarantee permanent archival. Export JSON backups regularly. QRIS images are stored as browser data and are included in JSON backups.
-
-Do not use this prototype as the only store for real financial records. A protected backend, database, authentication, access roles, and automated backups are required before multi-device or production use.
-
-## Price assumptions
-
-Default prices are provisional:
-- Branch 1: adult Rp25,000; child Rp20,000; bald Rp30,000; black coloring Rp55,000.
-- Branch 2 and 3: adult Rp25,000; child Rp20,000; bald Rp30,000; black coloring unavailable.
-
-Review all prices and service availability before entering real records. Existing entries keep a snapshot of the prices used at the time of entry.
-
-No booking, customer database, QRIS payment API, or automatic QRIS notification is included.
+## Local development
+The UI expects the Worker API at the same origin. Use Wrangler dev from `backend/telegram-worker` after configuring local D1 and local secrets/vars. Opening `index.html` directly will not provide a working login/API.
