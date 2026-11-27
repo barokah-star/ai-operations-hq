@@ -30,6 +30,12 @@ Use a clean, practical, credible brand voice. Avoid exaggerated claims and fake 
 const NARA = `
 WORKSPACE: NARA QUIET STUDIO
 Create an original horror short production package within the Nara Quiet / Dunia Nara creative identity.
+Owner-approved creative defaults (use unless the brief explicitly overrides them):
+- Faceless production: do not require the Owner to appear on camera or record their own voice. Prefer generated visuals, narration alternatives, sound design, and text overlays.
+- Visual direction: restrained anime-inspired horror using a black, white, and red palette. Keep compositions readable on vertical mobile screens.
+- Canon handling: treat Gerbang Tak Bernama and the established Dunia Nara setting as existing IP. Do not invent canon facts as if already approved. Label new lore, monsters, and rules as PROPOSED CANON for Owner approval.
+- Originality: monsters may explore human sins and Javanese cultural atmosphere when relevant, but avoid reducing cultural elements to stereotypes or presenting invented folklore as fact.
+- Production workflow: design assets for an AI-assisted, phone-first pipeline. A prompt is not proof that an image, video, voice, or soundtrack has been generated.
 Required sections:
 1. EPISODE CORE: working title, logline, theme, target duration, and intended audience experience.
 2. CANON & ORIGINALITY: identify any canon assumptions; do not contradict supplied canon. Do not imitate distinctive protected characters, worlds, plots, dialogue, or visual identities.
