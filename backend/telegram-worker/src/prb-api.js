@@ -47,7 +47,7 @@ export async function handlePrbApi(request,env){
   const headers=cors(request,env);
   if(request.method==="OPTIONS")return new Response(null,{status:204,headers});
   const respond=(data,status=200,extra={})=>json(data,status,{...headers,...extra});
-  const url=new URL(request.url),parts=url.pathname.split("/").filter(Boolean),resource=parts[1],id=parts[2];
+  const url=new URL(request.url),parts=url.pathname.split("/").filter(Boolean),resource=parts[2],id=parts[3];
   if(resource==="login"&&request.method==="POST"){
     if(!sameOrigin(request,env))return respond({error:"Origin tidak diizinkan."},403);
     if(!env.PRB_ADMIN_PASSWORD||!env.PRB_ADMIN_SESSION_SECRET||env.PRB_ADMIN_SESSION_SECRET.length<32)return respond({error:"Login PRB Admin belum dikonfigurasi."},503);
