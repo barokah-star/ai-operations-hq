@@ -1,5 +1,5 @@
 const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...headers}});
-const validDate=s=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+"T00:00:00Z"));
+const validDate=s=>{if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const [y,m,d]=s.split("-").map(Number);const date=new Date(Date.UTC(y,m-1,d));return date.getUTCFullYear()===y&&date.getUTCMonth()===m-1&&date.getUTCDate()===d};
 const int=(v,min=0,max=10000000)=>Number.isSafeInteger(Number(v))&&Number(v)>=min&&Number(v)<=max;
 const settingKeys=new Set(["prices","staff"]);
 const validPrices=value=>Array.isArray(value)&&value.length===3&&value.every((p,i)=>p&&typeof p==="object"&&!Array.isArray(p)&&["adult","child","bald","color"].every(k=>int(p[k],0,10000000))&&typeof p.colorAvailable==="boolean"&&typeof p.baldAvailable==="boolean"&&(i===0||(!p.colorAvailable&&Number(p.color)===0)));
