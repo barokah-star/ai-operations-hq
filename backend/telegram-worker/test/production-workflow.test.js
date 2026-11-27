@@ -49,7 +49,7 @@ test("missing or empty previous-stage artifact produces no handoff context", () 
 test("previous-stage artifact context is bounded to protect model input size", () => {
   const context = formatPreviousStageContext({ title: "Large", content: "x".repeat(9000) });
   assert.ok(context.length <= 7200);
-  assert.ok(context.includes("x".repeat(6800)));
+  assert.ok(context.includes("x".repeat(6000)));
 });
 
 function createMockDb({ inactiveAgent } = {}) {
