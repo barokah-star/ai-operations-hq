@@ -69,3 +69,44 @@ test("PRB logout clears the session cookie",async()=>{
   assert.equal(response.status,200);
   assert.match(response.headers.get("set-cookie"),/Max-Age=0/);
 });
+
+const authenticatedCookie=async()=>{
+  const response=await login();
+  return response.headers.get("set-cookie").split(";")[0];
+};
+
+test("PRB income rejects impossible calendar dates",async()=>{
+  const cookie=await authenticatedCookie();
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/income",{
+    method:"POST",headers:{Cookie:cookie,Origin:origin,"Content-Type":"application/json"},
+    body:JSON.stringify({id:"test",date:"2026-02-31",branch:0,barber:"Rudi",qty:{},prices:{},total:0,cash:0,qris:0})
+  }),env);
+  assert.equal(response.status,400);
+});
+
+test("PRB cash rejects impossible calendar dates",async()=>{
+  const cookie=await authenticatedCookie();
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/cash",{
+    method:"POST",headers:{Cookie:cookie,Origin:origin,"Content-Type":"application/json"},
+    body:JSON.stringify({id:"test",date:"2026-13-01",branch:0,type:"in",amount:1000,note:"Modal"})
+  }),env);
+  assert.equal(response.status,400);
+});
+
+test("PRB settings rejects malformed price structures",async()=>{
+  const cookie=await authenticatedCookie();
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/settings",{
+    method:"POST",headers:{Cookie:cookie,Origin:origin,"Content-Type":"application/json"},
+    body:JSON.stringify({key:"prices",value:{adult:25000}})
+  }),env);
+  assert.equal(response.status,400);
+});
+
+test("PRB settings rejects malformed staff lists",async()=>{
+  const cookie=await authenticatedCookie();
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/settings",{
+    method:"POST",headers:{Cookie:cookie,Origin:origin,"Content-Type":"application/json"},
+    body:JSON.stringify({key:"staff",value:[["Rudi"],"not-an-array",[]]})
+  }),env);
+  assert.equal(response.status,400);
+});
