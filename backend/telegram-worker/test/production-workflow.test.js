@@ -58,6 +58,7 @@ function createMockDb({ inactiveAgent } = {}) {
     statements,
     prepare(sql) {
       return {
+        sql,
         args: [],
         bind(...args) { this.args = args; return this; },
         async first() {
