@@ -1,6 +1,6 @@
 # PRB Digital Ecosystem Blueprint
 
-**Version:** 1.0  
+**Version:** 1.1  
 **Status:** Initial design / prototype  
 **Cost principle:** Rp0 first  
 **Design direction:** Premium minimal, black + emerald teal  
@@ -8,101 +8,145 @@
 
 ## 1. Product vision
 
-Create one official digital entry point for Pangkas Rambut Barokah and evolve it into an operational platform for its branches. The website is the customer-facing layer; internal business tools are separate protected modules.
+Build one official digital entry point for Pangkas Rambut Barokah and evolve the internal system into a recording and operational control platform for its branches.
 
-## 2. V1 scope
+**Core focus: business records, not customer booking or customer profiles.**
+
+The public website and internal recording system are separate modules:
+- Public website: PRB profile, services, prices, branch information, and contact details.
+- Internal PRB system: records of transactions, revenue, expenses, cash, staff/branch remittances, and operational reports.
+
+## 2. V1 public website scope
 
 - Responsive official website.
 - Business introduction.
 - Service and price display.
 - Three branch cards.
-- Contact section prepared for verified WhatsApp links.
+- Contact section prepared for verified contact links.
 - Search-engine metadata and mobile-friendly layout.
-- No paid API, no customer account, no backend, and no fabricated contact/location data.
+- No paid API, customer account, booking form, or fabricated contact/location data.
 
-## 3. Information architecture
+## 3. Internal recording system modules
 
+| Module | Purpose | Priority |
+|---|---|---|
+| Daily transaction log | Record each service transaction or daily totals | Core |
+| Revenue summary | Revenue by day, branch, and service | Core |
+| Expense log | Record shop operating expenses | Core |
+| Cash / closing record | Opening cash, cash in/out, closing balance | Core |
+| Staff and branch remittance | Record barber setoran and shop share according to PRB rules | Core |
+| Branch report | Compare branch performance | Core |
+| Owner dashboard | Consolidated overview of all branches | Core |
+| Inventory / supplies | Track consumables when needed | Later |
+| Payroll / incentives | Record staff pay and incentives | Later |
+
+No customer booking, customer account, member profile, or customer visit-history database is planned.
+
+## 4. Information architecture
+
+Public:
 - Home
 - Services and prices
 - Branches
 - About PRB
 - Contact
 
-## 4. Future platform modules
+Internal (authenticated, separate from public website):
+- Overview
+- Daily records
+- Transactions / revenue
+- Expenses
+- Cash closing
+- Staff and remittance records
+- Branch reports
+- Owner dashboard
+- Settings and audit history
 
-| Module | Purpose | Phase |
-|---|---|---|
-| Branch directory | Verified address, map, hours, contacts | V1.1 |
-| WhatsApp contact | Direct customer inquiry | V1.1 |
-| Booking / queue | Customer appointment or walk-in queue | V2 |
-| Customer/member | Consent-based customer profile and visit history | V3 |
-| Branch operations | Staff, shifts, services, daily summaries | V3 |
-| PRB POS | Transactions, payments, daily closing | V4 |
-| Owner dashboard | Consolidated branch performance | V4 |
-| Marketing analytics | Campaign and customer acquisition insights | V5 |
+## 5. Recording principles
 
-## 5. Architecture principles
+- Every record must have date/time, branch, amount, category, and recorder.
+- Separate gross revenue, expenses, cash movement, and remittance. Do not treat them as interchangeable.
+- Corrections should create an audit trail rather than silently erase prior records.
+- Daily closing should show opening cash, recorded cash in, recorded cash out, expected closing cash, and actual counted cash.
+- Branch comparisons must use consistent definitions.
+- Start with simple manual recording; automate only after the real PRB workflow is confirmed.
+- Reports should be exportable (CSV) so the business is not locked into the application.
+
+## 6. Architecture principles
 
 - Start with a static frontend to avoid hosting and database costs.
-- Keep customer-facing website separate from internal administration.
-- Store business facts in structured data, not duplicated across page templates.
-- Keep branches independently configurable.
-- Do not collect personal data until there is a clear purpose, consent flow, retention policy, and access control.
-- Use a provider-agnostic integration layer when backend services are introduced.
+- Keep customer-facing website separate from the private admin system.
+- Keep branch and service data structured and configurable.
+- Do not collect customer personal data because it is not required for the chosen scope.
 - Keep secrets and API keys out of the browser and source repository.
-- Require Owner approval for public deployment, customer messaging, payments, and data migrations.
+- Use authentication, role-based permissions, and audit logs before storing real financial records.
+- Require Owner approval for public deployment, external integrations, financial-rule changes, and data migrations.
 
-## 6. Zero-cost initial stack
+## 7. Zero-cost initial stack
 
-- HTML, CSS, JavaScript.
+- HTML, CSS, JavaScript for the public website.
 - GitHub for version control.
 - Cloudflare Pages free static hosting, subject to its current terms and limits.
-- No build process and no runtime API dependency.
+- Prototype internal recording UI can begin as local/static mock data only.
+- Real multi-user financial records require a protected backend and database. Do not store real financial data in a public static site or a public Git repository.
 
-## 7. Data quality register
+## 8. Data quality register
 
 Known but must be re-confirmed before publication:
 - PRB has three branches.
 - Teluk Gong is identified as Branch 1.
 - Branch 1 price information available: adult haircut Rp25,000; child haircut Rp20,000; bald haircut Rp30,000; black hair coloring Rp55,000.
 
-Not yet verified in this project:
+Not yet verified:
 - Full addresses and map coordinates.
-- WhatsApp/phone numbers.
+- Official phone / WhatsApp numbers.
 - Operating hours and holidays per branch.
-- Service/price lists for Branch 2 and Branch 3.
+- Service and price lists for Branch 2 and Branch 3.
+- Staff names/roles and current setoran rules.
+- Expense categories and cash-closing procedures.
 - Official logo asset and approved photography.
 - Whether the price list remains current.
 
-## 8. Release gates
+## 9. Draft data model
 
-Before publishing:
-1. Owner verifies all business data.
-2. Owner approves logo, photos, copy, and pricing.
+- Branch: id, name, address, map_url, contact, hours, holiday_rules, active.
+- Service: id, branch_id, name, description, price, active, updated_at.
+- Staff: id, branch_id, display_name, role, active.
+- Transaction: id, branch_id, staff_id, service_id, quantity, amount, payment_method, recorded_at, recorded_by.
+- Expense: id, branch_id, category, description, amount, paid_at, recorded_by, receipt_reference.
+- CashClosing: id, branch_id, business_date, opening_cash, cash_in, cash_out, expected_closing, actual_closing, difference, closed_by, closed_at.
+- Remittance: id, branch_id, staff_id, business_date, gross_amount, shop_share, staff_share, paid_amount, status, recorded_by.
+- AuditLog: id, actor, action, entity_type, entity_id, before_value, after_value, timestamp.
+
+The data model is a draft. Final transaction and remittance fields must follow PRB's actual operating and setoran rules.
+
+## 10. Release gates
+
+Before public website launch:
+1. Owner verifies branch information and prices.
+2. Owner approves logo, photos, and copy.
 3. Test mobile and desktop layout.
 4. Test navigation and all links.
 5. Check accessibility basics and metadata.
-6. Confirm no secrets or private customer data are present.
+6. Confirm no secrets or private financial data are present.
 7. Owner explicitly approves deployment.
 
-## 9. Future data model (draft)
+Before internal records go live:
+1. Confirm how each branch records haircut services and payments.
+2. Confirm how staff setoran and shop share are calculated.
+3. Confirm expense and cash-closing rules.
+4. Define user roles and permissions.
+5. Test calculations against sample days.
+6. Enable audit logs and backups.
+7. Owner approves real-data use.
 
-- Branch: id, name, address, map_url, whatsapp, hours, holiday_rules, active.
-- Service: id, branch_id, name, description, price, active, updated_at.
-- Booking: id, branch_id, service_id, customer_contact, appointment_at, status, consent_at.
-- Staff: id, branch_id, display_name, role, active.
-- Transaction: id, branch_id, staff_id, service_id, amount, payment_method, created_at.
+## 11. Phased roadmap
 
-Booking, customer, staff, and transaction data require authentication, authorization, audit logs, and a privacy policy before implementation.
+- V1: Public PRB profile website.
+- V1.1: Verified branch contacts, maps, and opening hours.
+- V2: Private daily recording prototype (revenue, expenses, cash closing, remittance).
+- V3: Protected multi-branch recording backend and owner reports.
+- V4: POS-style transaction entry and exportable financial reports.
+- V5: Operational analytics and optional inventory / incentive records.
 
-## 10. Current prototype status
-
-- [x] Static responsive landing page.
-- [x] Black and emerald teal visual system.
-- [x] Service cards based on currently known Teluk Gong price notes.
-- [x] Three branch cards without invented addresses.
-- [x] Mobile navigation.
-- [x] Free-hosting deployment guide.
-- [ ] Verified branch data.
-- [ ] Owner review.
-- [ ] Public deployment.
+No booking or customer database phase is included.
