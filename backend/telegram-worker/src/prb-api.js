@@ -2,21 +2,75 @@ const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{stat
 const validDate=s=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+"T00:00:00Z"));
 const int=(v,min=0,max=10000000)=>Number.isSafeInteger(Number(v))&&Number(v)>=min&&Number(v)<=max;
 const settingKeys=new Set(["prices","staff"]);
+const COOKIE="__Host-prb_session";
+const SESSION_SECONDS=8*60*60;
+const encoder=new TextEncoder();
+const b64url=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
+const unb64url=value=>Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((value.length+3)%4)),c=>c.charCodeAt(0));
+function allowedOrigins(env){return (env.PRB_ADMIN_ALLOWED_ORIGINS||"").split(",").map(x=>x.trim()).filter(Boolean);}
 function cors(request,env){
   const origin=request.headers.get("Origin")||"";
-  const allowed=(env.PRB_ADMIN_ALLOWED_ORIGINS||"").split(",").map(x=>x.trim()).filter(Boolean);
-  if(!origin||!allowed.includes(origin))return {};
-  return {"access-control-allow-origin":origin,"access-control-allow-methods":"GET,POST,DELETE,OPTIONS","access-control-allow-headers":"Authorization,Content-Type","vary":"Origin"};
+  if(!origin||!allowedOrigins(env).includes(origin))return {};
+  return {"access-control-allow-origin":origin,"access-control-allow-methods":"GET,POST,DELETE,OPTIONS","access-control-allow-headers":"Content-Type","access-control-allow-credentials":"true","vary":"Origin"};
+}
+async function sign(value,secret){
+  const key=await crypto.subtle.importKey("raw",encoder.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  return b64url(await crypto.subtle.sign("HMAC",key,encoder.encode(value)));
+}
+async function issueSession(secret){
+  const payload=b64url(encoder.encode(JSON.stringify({exp:Math.floor(Date.now()/1000)+SESSION_SECONDS})));
+  return payload+"."+await sign(payload,secret);
+}
+async function validSession(token,secret){
+  if(!token||!secret)return false;
+  const [payload,signature,...extra]=token.split(".");
+  if(!payload||!signature||extra.length)return false;
+  const expected=await sign(payload,secret);
+  if(signature.length!==expected.length)return false;
+  let diff=0;for(let i=0;i<signature.length;i++)diff|=signature.charCodeAt(i)^expected.charCodeAt(i);
+  if(diff)return false;
+  try{return JSON.parse(new TextDecoder().decode(unb64url(payload))).exp>Math.floor(Date.now()/1000)}catch{return false}
+}
+function cookieValue(request){
+  const cookies=request.headers.get("Cookie")||"";
+  const item=cookies.split(";").map(x=>x.trim()).find(x=>x.startsWith(COOKIE+"="));
+  return item?decodeURIComponent(item.slice(COOKIE.length+1)):"";
+}
+function cookieHeader(value,maxAge){
+  return COOKIE+"="+(value||"")+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+maxAge;
+}
+function sameOrigin(request,env){
+  const origin=request.headers.get("Origin");
+  return !!origin&&allowedOrigins(env).includes(origin);
 }
 export async function handlePrbApi(request,env){
   const headers=cors(request,env);
   if(request.method==="OPTIONS")return new Response(null,{status:204,headers});
-  const respond=(data,status=200)=>json(data,status,headers);
-  if(!env.PRB_ADMIN_API_KEY)return respond({error:"PRB Admin API belum dikonfigurasi."},503);
-  const auth=request.headers.get("Authorization")||"";
-  if(auth!=="Bearer "+env.PRB_ADMIN_API_KEY)return respond({error:"Unauthorized"},401);
-  if(!env.DB)return respond({error:"Database belum terhubung."},503);
+  const respond=(data,status=200,extra={})=>json(data,status,{...headers,...extra});
   const url=new URL(request.url),parts=url.pathname.split("/").filter(Boolean),resource=parts[1],id=parts[2];
+  if(resource==="login"&&request.method==="POST"){
+    if(!sameOrigin(request,env))return respond({error:"Origin tidak diizinkan."},403);
+    if(!env.PRB_ADMIN_PASSWORD||!env.PRB_ADMIN_SESSION_SECRET||env.PRB_ADMIN_SESSION_SECRET.length<32)return respond({error:"Login PRB Admin belum dikonfigurasi."},503);
+    try{
+      const body=await request.json();
+      const supplied=String(body.password||"");
+      if(supplied.length>256||supplied!==env.PRB_ADMIN_PASSWORD)return respond({error:"Password salah."},401);
+      const token=await issueSession(env.PRB_ADMIN_SESSION_SECRET);
+      return respond({ok:true},200,{"set-cookie":cookieHeader(token,SESSION_SECONDS)});
+    }catch{return respond({error:"Format login tidak valid."},400)}
+  }
+  if(resource==="logout"&&request.method==="POST"){
+    if(!sameOrigin(request,env))return respond({error:"Origin tidak diizinkan."},403);
+    return respond({ok:true},200,{"set-cookie":cookieHeader("",0)});
+  }
+  if(resource==="session"&&request.method==="GET"){
+    const authenticated=await validSession(cookieValue(request),env.PRB_ADMIN_SESSION_SECRET);
+    return respond({authenticated});
+  }
+  if(!env.PRB_ADMIN_SESSION_SECRET||env.PRB_ADMIN_SESSION_SECRET.length<32)return respond({error:"Autentikasi PRB Admin belum dikonfigurasi."},503);
+  if(!await validSession(cookieValue(request),env.PRB_ADMIN_SESSION_SECRET))return respond({error:"Sesi tidak valid atau sudah berakhir."},401);
+  if(["POST","DELETE","PUT","PATCH"].includes(request.method)&&!sameOrigin(request,env))return respond({error:"Origin tidak diizinkan."},403);
+  if(!env.DB)return respond({error:"Database belum terhubung."},503);
   try{
     let result;
     if(request.method==="GET"&&resource==="bootstrap"){
@@ -27,9 +81,7 @@ export async function handlePrbApi(request,env){
       ]);
       result={settings:Object.fromEntries((settings.results||[]).map(x=>[x.setting_key,JSON.parse(x.setting_value)])),income:income.results||[],cash:cash.results||[]};
     }else if(request.method==="POST"&&resource==="income"){
-      const x=await request.json();
-      const keys=["adult","child","bald","color"];
-      const quantities=x.qty||{},prices=x.prices||{};
+      const x=await request.json(),keys=["adult","child","bald","color"],quantities=x.qty||{},prices=x.prices||{};
       const valid=typeof x.id==="string"&&x.id.length>0&&x.id.length<=100&&validDate(x.date)&&int(x.branch,0,2)&&String(x.barber||"").trim().length>0&&keys.every(k=>int(quantities[k]??0,0,1000)&&int(prices[k]??0,0,10000000))&&int(x.total)&&int(x.cash)&&int(x.qris)&&Number(x.cash)+Number(x.qris)<=20000000;
       if(!valid)return respond({error:"Data pendapatan tidak valid."},400);
       if(Number(x.branch)!==0&&(Number(quantities.color)!==0||Number(prices.color)!==0))return respond({error:"Layanan semir hitam hanya tersedia di Cabang 1."},400);
