@@ -10,8 +10,8 @@ const login=()=>handlePrbApi(new Request("https://api.example.workers.dev/api/pr
 }),env);
 
 test("PRB login refuses unconfigured credentials",async()=>{
-  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/login",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:"{}"}),{});
-  assert.equal(response.status,403);
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/login",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:"{}"}),{PRB_ADMIN_ALLOWED_ORIGINS:origin});
+  assert.equal(response.status,503);
 });
 
 test("PRB login rejects a wrong password",async()=>{
