@@ -2,6 +2,8 @@ const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{stat
 const validDate=s=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+"T00:00:00Z"));
 const int=(v,min=0,max=10000000)=>Number.isSafeInteger(Number(v))&&Number(v)>=min&&Number(v)<=max;
 const settingKeys=new Set(["prices","staff"]);
+const validPrices=value=>Array.isArray(value)&&value.length===3&&value.every((p,i)=>p&&typeof p==="object"&&!Array.isArray(p)&&["adult","child","bald","color"].every(k=>int(p[k],0,10000000))&&typeof p.colorAvailable==="boolean"&&typeof p.baldAvailable==="boolean"&&(i===0||(!p.colorAvailable&&Number(p.color)===0)));
+const validStaff=value=>Array.isArray(value)&&value.length===3&&value.every(list=>Array.isArray(list)&&list.length<=50&&list.every(n=>typeof n==="string"&&n.trim().length>0&&n.trim().length<=100));
 const COOKIE="__Host-prb_session";
 const SESSION_SECONDS=8*60*60;
 const encoder=new TextEncoder();
@@ -94,7 +96,7 @@ export async function handlePrbApi(request,env){
       result=await env.DB.prepare("INSERT INTO prb_cash (id,record_date,branch,entry_type,amount,note) VALUES (?,?,?,?,?,?)").bind(x.id,x.date,Number(x.branch),x.type,Number(x.amount),String(x.note).slice(0,500)).run();
     }else if(request.method==="POST"&&resource==="settings"){
       const x=await request.json();
-      if(!settingKeys.has(x.key)||typeof x.value==="undefined")return respond({error:"Kunci pengaturan tidak diizinkan."},400);
+      if(!settingKeys.has(x.key)||typeof x.value==="undefined")return respond({error:"Kunci pengaturan tidak diizinkan."},400);\n      if(x.key==="prices"&&!validPrices(x.value))return respond({error:"Format harga atau ketersediaan layanan tidak valid."},400);\n      if(x.key==="staff"&&!validStaff(x.value))return respond({error:"Daftar barber tidak valid. Maksimal 50 nama per cabang."},400);
       result=await env.DB.prepare("INSERT INTO prb_settings (setting_key,setting_value,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=CURRENT_TIMESTAMP").bind(x.key,JSON.stringify(x.value)).run();
     }else if(request.method==="DELETE"&&resource==="income"&&id){
       result=await env.DB.prepare("DELETE FROM prb_income WHERE id=?").bind(id).run();
