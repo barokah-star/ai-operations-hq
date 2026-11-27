@@ -1,3 +1,4 @@
+import { handlePrbApi } from "./prb-api.js";
 import { createSubtask, listSubtasks } from "./task-dependencies.js";
 import { executeOwnerReadTool, listOwnerToolRuns } from "./tool-registry.js";
 import { rememberAgent, listAgentMemory, archiveAgentMemory, getAgentMemoryContext } from "./agent-memory.js";
@@ -1056,6 +1057,7 @@ async function handleMessage(update, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/prb/")) return handlePrbApi(request, env);
     if (request.method === "GET" && url.pathname === "/") {
       return new Response(JSON.stringify({
         service: "AI Operations HQ Telegram Gateway",
