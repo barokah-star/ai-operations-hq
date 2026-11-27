@@ -1058,6 +1058,15 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/prb/")) return handlePrbApi(request, env);
+    if (url.pathname === "/admin") {
+      return Response.redirect(new URL("/admin/", request.url), 308);
+    }
+    if (url.pathname.startsWith("/admin/")) {
+      if (!env.ASSETS) return new Response("PRB Admin assets belum dikonfigurasi.", { status: 503 });
+      const assetUrl = new URL(request.url);
+      assetUrl.pathname = url.pathname.slice("/admin".length) || "/index.html";
+      return env.ASSETS.fetch(new Request(assetUrl, request));
+    }
     if (request.method === "GET" && url.pathname === "/") {
       return new Response(JSON.stringify({
         service: "AI Operations HQ Telegram Gateway",
