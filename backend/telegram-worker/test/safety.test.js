@@ -227,6 +227,17 @@ test("planning budget ceiling is not silently treated as provider-side billing c
   const plan = await readFile(new URL("../../../architecture/AI_WORKFORCE_ZERO_COST_ROLLOUT.md", import.meta.url), "utf8");
   assert.match(plan, /IDR 100,000 per month/);
   assert.match(plan, /not a provider-side spending cap/i);
-  assert.match(plan, /Paid execution policy: OFF/);
+  assert.match(plan, /(?:Current )?paid execution policy: OFF/i);
   assert.match(plan, /NULL\/unpriced usage as zero cost/);
+});
+
+test("execution supervisor rechecks agent readiness and atomically claims tasks", () => {
+  const start = source.indexOf("async function executeTask");
+  const end = source.indexOf("\nasync function", start + 20);
+  assert.ok(start >= 0 && end > start, "execution function must exist");
+  const fn = source.slice(start, end);
+  assert.ok(fn.includes('task.agent_status !== "ACTIVE"'));
+  assert.ok(fn.includes("status IN ('READY', 'REVISION') RETURNING id"));
+  assert.ok(fn.includes("if (!claimed)"));
+  assert.ok(fn.includes("Tidak ada eksekusi duplikat"));
 });

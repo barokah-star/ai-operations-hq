@@ -2,6 +2,8 @@ import { createSubtask, listSubtasks } from "./task-dependencies.js";
 import { executeOwnerReadTool, listOwnerToolRuns } from "./tool-registry.js";
 import { rememberAgent, listAgentMemory, archiveAgentMemory, getAgentMemoryContext } from "./agent-memory.js";
 import { githubDraftStatus, createGithubDraft } from "./github-drafts.js";
+import { getProductionSystemPrompt, getProductionPackageLabel } from "./content-production.js";
+import { createProductionWorkflow, formatPreviousStageContext, isProductionStageUnlocked } from "./production-workflow.js";
 
 const API = "https://api.telegram.org";
 
@@ -58,9 +60,9 @@ const PROVIDER_CATALOG = [
 ];
 
 function providerCatalogText() {
-  return "🧭 AI PROVIDER REGISTRY\\n\\n" + PROVIDER_CATALOG.map((p, i) =>
-    `${i + 1}. ${p.label} [${p.id}]\\n   Format: ${p.apiMode}\\n   Endpoint: ${p.endpoint}\\n   ${p.notes}`
-  ).join("\\n\\n") + "\\n\\nCatatan: katalog ini adalah peta integrasi, bukan konfirmasi bahwa layanan sedang gratis atau sudah aktif. Periksa kuota dan ketentuan resmi sebelum mengaktifkan provider.";
+  return "🧭 AI PROVIDER REGISTRY\n\n" + PROVIDER_CATALOG.map((p, i) =>
+    `${i + 1}. ${p.label} [${p.id}]\n   Format: ${p.apiMode}\n   Endpoint: ${p.endpoint}\n   ${p.notes}`
+  ).join("\n\n") + "\n\nCatatan: katalog ini adalah peta integrasi, bukan konfirmasi bahwa layanan sedang gratis atau sudah aktif. Periksa kuota dan ketentuan resmi sebelum mengaktifkan provider.";
 }
 
 function helpText() {
@@ -73,8 +75,9 @@ function helpText() {
     "/status - Status sistem",
     "/task <instruksi> - Buat dan simpan tugas",
     "/work <instruksi> - Buat, arahkan, dan jalankan tugas HQ jika AI aktif",
-    "/workprb <instruksi> - Jalankan alur kerja workspace PRB",
-    "/worknara <instruksi> - Jalankan alur kerja workspace Nara Quiet",
+    "/workprb <instruksi> - Buat workflow produksi PRB bertahap",
+    "/worknara <instruksi> - Buat workflow produksi Nara Quiet bertahap",
+    "/productionstatus <workflow-id> - Lihat seluruh tahap workflow produksi",
     "/workstatus - Status kesiapan mesin AI",
     "/remember <scope> <judul | informasi> - Simpan memori agent",
     "/memories <scope> - Lihat memori agent",
@@ -205,6 +208,36 @@ async function listTasks(env, chatId) {
   ).join("\n\n");
 }
 
+async function productionStatus(env, chatId, short) {
+  const roots = await env.DB.prepare(
+    "SELECT id, workspace, title, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), short + "%").all();
+  if (!roots.results?.length) return "Workflow tidak ditemukan.";
+  if (roots.results.length > 1) return "ID workflow ambigu. Gunakan lebih banyak karakter.";
+  const root = roots.results[0];
+  const rows = await env.DB.prepare(
+    "WITH RECURSIVE workflow_tasks(id, depth) AS (" +
+    " SELECT child_task_id, 1 FROM task_dependencies WHERE parent_task_id = ? AND owner_chat_id = ?" +
+    " UNION ALL" +
+    " SELECT d.child_task_id, wt.depth + 1 FROM task_dependencies d JOIN workflow_tasks wt ON d.parent_task_id = wt.id WHERE d.owner_chat_id = ?" +
+    ") " +
+    "SELECT t.id, t.title, t.status, a.name AS agent_name, " +
+    "(SELECT ar.title FROM task_artifacts ar WHERE ar.task_id = t.id ORDER BY ar.created_at DESC LIMIT 1) AS artifact_title " +
+    "FROM workflow_tasks wt JOIN tasks t ON t.id = wt.id LEFT JOIN agents a ON a.id = t.assigned_agent_id ORDER BY wt.depth"
+  ).bind(root.id, String(chatId), String(chatId)).all();
+  if (!rows.results?.length) return "Workflow " + root.id.slice(0,8) + " belum memiliki tahap produksi.";
+  const lines = rows.results.map((task, index) =>
+    (index + 1) + ". [" + task.id.slice(0,8) + "] " + task.title +
+    "\n   Status: " + task.status + " · Agent: " + (task.agent_name || "Belum ditugaskan") +
+    (task.artifact_title ? "\n   Artefak: " + task.artifact_title : "")
+  );
+  const completed = rows.results.filter(x => x.status === "COMPLETED").length;
+  return "🏭 PRODUCTION STATUS\nWorkspace: " + root.workspace +
+    "\nWorkflow: " + root.id.slice(0,8) +
+    "\nProgress: " + completed + "/" + rows.results.length + " tahap disetujui\n\n" +
+    lines.join("\n\n");
+}
+
 async function taskInfo(env, chatId, short) {
   const result = await env.DB.prepare(
     "SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.priority, t.created_at, t.updated_at, a.name AS agent_name, (SELECT result FROM task_runs WHERE task_id = t.id ORDER BY started_at DESC LIMIT 1) AS latest_result FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 1"
@@ -308,8 +341,13 @@ async function approveTask(env, chatId, short) {
   if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
   const task = rows.results[0];
   if (task.status !== "WAITING_INPUT") return "Tugas tidak sedang menunggu persetujuan Owner.";
-  const pendingChildren = await env.DB.prepare("SELECT COUNT(*) AS count FROM task_dependencies d JOIN tasks c ON c.id = d.child_task_id WHERE d.owner_chat_id = ? AND d.parent_task_id = ? AND c.status <> 'COMPLETED'").bind(String(chatId), task.id).first();
-  if (Number(pendingChildren?.count || 0) > 0) return "Persetujuan parent diblokir: masih ada " + pendingChildren.count + " subtask belum COMPLETED. Lihat /subtasks " + task.id.slice(0,8) + ".";
+  const productionStage = await env.DB.prepare(
+    "SELECT id FROM task_events WHERE task_id = ? AND event_type = 'PRODUCTION_STAGE_CREATED' LIMIT 1"
+  ).bind(task.id).first();
+  if (!productionStage) {
+    const pendingChildren = await env.DB.prepare("SELECT COUNT(*) AS count FROM task_dependencies d JOIN tasks c ON c.id = d.child_task_id WHERE d.owner_chat_id = ? AND d.parent_task_id = ? AND c.status <> 'COMPLETED'").bind(String(chatId), task.id).first();
+    if (Number(pendingChildren?.count || 0) > 0) return "Persetujuan parent diblokir: masih ada " + pendingChildren.count + " subtask belum COMPLETED. Lihat /subtasks " + task.id.slice(0,8) + ".";
+  }
 
   const latestRun = await env.DB.prepare("SELECT id, status, result FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1").bind(task.id).first();
   const review = await env.DB.prepare("SELECT id, run_id, outcome FROM task_reviews WHERE task_id = ? ORDER BY created_at DESC LIMIT 1").bind(task.id).first();
@@ -441,9 +479,9 @@ async function verifyTask(env, chatId, short) {
     }
   }
   const id = crypto.randomUUID();
-  await env.DB.prepare("INSERT INTO task_verifications (id, task_id, repair_attempt_id, run_id, outcome, verification_method, evidence) VALUES (?, ?, ?, ?, ?, 'DETERMINISTIC_EVIDENCE_CHECK', ?)").bind(id, taskId, attempt?.id || null, runId, outcome, evidence.join("\\n")).run();
+  await env.DB.prepare("INSERT INTO task_verifications (id, task_id, repair_attempt_id, run_id, outcome, verification_method, evidence) VALUES (?, ?, ?, ?, ?, 'DETERMINISTIC_EVIDENCE_CHECK', ?)").bind(id, taskId, attempt?.id || null, runId, outcome, evidence.join("\n")).run();
   await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'VERIFICATION_RECORDED', 'SYSTEM', ?)").bind(crypto.randomUUID(), taskId, "verification=" + id + "; outcome=" + outcome).run();
-  return "🔬 VERIFICATION " + shortId(taskId) + "\\nOutcome: " + outcome + "\\nMetode: pemeriksaan bukti deterministik\\n\\n" + evidence.map(x => "• " + x).join("\\n") + (outcome === "NEEDS_OWNER_REVIEW" ? "\\n\\nBelum PASS. Owner harus menilai hasil terhadap kriteria penerimaan." : "");
+  return "🔬 VERIFICATION " + shortId(taskId) + "\nOutcome: " + outcome + "\nMetode: pemeriksaan bukti deterministik\n\n" + evidence.map(x => "• " + x).join("\n") + (outcome === "NEEDS_OWNER_REVIEW" ? "\n\nBelum PASS. Owner harus menilai hasil terhadap kriteria penerimaan." : "");
 }
 
 async function verificationLog(env, chatId, short) {
@@ -452,7 +490,7 @@ async function verificationLog(env, chatId, short) {
   if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
   const logs = await env.DB.prepare("SELECT outcome, verification_method, evidence, created_at FROM task_verifications WHERE task_id = ? ORDER BY created_at DESC LIMIT 10").bind(rows.results[0].id).all();
   if (!logs.results?.length) return "Belum ada riwayat verifikasi.";
-  return "🧪 VERIFICATION LOG " + shortId(rows.results[0].id) + "\\n\\n" + logs.results.map(x => x.outcome + " · " + x.created_at + "\\n" + x.evidence).join("\\n\\n");
+  return "🧪 VERIFICATION LOG " + shortId(rows.results[0].id) + "\n\n" + logs.results.map(x => x.outcome + " · " + x.created_at + "\n" + x.evidence).join("\n\n");
 }
 
 async function cancelTask(env, chatId, short) {
@@ -513,7 +551,7 @@ async function dispatchTask(env, chatId, short) {
 async function callAIProvider(env, task) {
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const model = env.AI_MODEL;
-  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.`;
+  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Produce a complete, useful deliverable in the requested language, with clear sections and actionable next steps. You have no external tools in this run.\n\nDeliverable type: ${getProductionPackageLabel(task.workspace)}\n\n${getProductionSystemPrompt(task.workspace)}`;
   let criteria = [];
   try { criteria = task.acceptance_criteria ? JSON.parse(task.acceptance_criteria) : []; } catch {}
   const user = `Workspace: ${task.workspace}
@@ -522,6 +560,8 @@ ${criteria.length ? criteria.map((x, i) => (i + 1) + ". " + x).join("\n") : "Not
 
 Relevant owner-approved memory:
 ${task.memory_context || "No stored memory."}
+
+${task.previous_stage_context || "No previous-stage artifact. This is the first stage or no approved artifact was found."}
 
 Task: ${task.instruction}`;
 
@@ -548,7 +588,7 @@ Task: ${task.instruction}`;
   const timeout = setTimeout(() => controller.abort(), 45000);
   let response;
   try {
-    response = await fetch(apiUrl, { method: "POST", headers: { "content-type": "application/json", "authorization": `Bearer ${env.AI_API_KEY}` }, body: JSON.stringify(body), signal: controller.signal });
+    response = await fetch(apiUrl, { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + env.AI_API_KEY }, body: JSON.stringify(body), signal: controller.signal });
   } finally { clearTimeout(timeout); }
   if (!response.ok) throw new Error(`AI provider HTTP ${response.status}: ${(await response.text()).slice(0, 700)}`);
   const data = await response.json();
@@ -593,7 +633,7 @@ async function executeTask(env, chatId, short) {
     ? "COST CONTROLLER: Workers AI hanya berjalan saat AI_EXECUTION_MODE=cloudflare_free. Tidak ada inference dijalankan."
     : "COST CONTROLLER: provider ini hanya berjalan saat AI_EXECUTION_MODE=free atau paid. Tidak ada API dipanggil.";
   const matches = await env.DB.prepare(
-    "SELECT t.id, t.workspace, t.title, t.instruction, t.acceptance_criteria, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
+    "SELECT t.id, t.workspace, t.title, t.instruction, t.acceptance_criteria, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description, a.status AS agent_status FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
   ).bind(String(chatId), `${short}%`).all();
 
   if (!matches.results?.length) return "Tugas tidak ditemukan. Gunakan /tasks.";
@@ -602,22 +642,46 @@ async function executeTask(env, chatId, short) {
   if (!["READY", "REVISION"].includes(task.status) || !task.assigned_agent_id) {
     return "Tugas belum siap dieksekusi. Jalankan /dispatch <id> terlebih dahulu.";
   }
+  if (task.agent_status !== "ACTIVE") {
+    return "⛔ Agent yang ditugaskan sedang tidak aktif atau tidak ditemukan. Tidak ada inference dijalankan.";
+  }
+  const dependency = await env.DB.prepare(
+    "SELECT p.id, p.status, p.title FROM task_dependencies d JOIN tasks p ON p.id = d.parent_task_id WHERE d.child_task_id = ? AND d.owner_chat_id = ? LIMIT 1"
+  ).bind(task.id, String(chatId)).first();
+  if (dependency && !isProductionStageUnlocked(dependency.status)) {
+    return "⛔ Tahap ini masih terkunci. Selesaikan dan setujui tahap sebelumnya [" + dependency.id.slice(0,8) + "] terlebih dahulu. Status: " + dependency.status;
+  }
 
+  if (dependency) {
+    const previousArtifact = await env.DB.prepare(
+      "SELECT a.title, a.content FROM task_artifacts a WHERE a.task_id = ? AND a.created_by = 'AGENT' ORDER BY a.created_at DESC LIMIT 1"
+    ).bind(dependency.id).first();
+    task.previous_stage_context = formatPreviousStageContext(previousArtifact);
+  } else {
+    task.previous_stage_context = "";
+  }
   task.memory_context = await getAgentMemoryContext(env, chatId, task.workspace, task.assigned_agent_id);
   const runId = crypto.randomUUID();
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const model = env.AI_MODEL;
-  await env.DB.prepare(
-    "INSERT INTO task_runs (id, task_id, agent_id, status, provider, model) VALUES (?, ?, ?, 'RUNNING', ?, ?)"
-  ).bind(runId, task.id, task.assigned_agent_id, provider, model).run();
-  await env.DB.prepare(
-    "UPDATE tasks SET status = 'IN_PROGRESS', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
-  ).bind(task.id).run();
-  await env.DB.prepare(
-    "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_STARTED', ?, ?)"
-  ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; provider=${provider}; model=${model}`).run();
-
+  const claimed = await env.DB.prepare(
+    "UPDATE tasks SET status = 'IN_PROGRESS', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_chat_id = ? AND status IN ('READY', 'REVISION') RETURNING id"
+  ).bind(task.id, String(chatId)).first();
+  if (!claimed) return "⛔ Task baru saja diambil proses lain atau statusnya berubah. Tidak ada eksekusi duplikat dijalankan.";
   try {
+    await env.DB.prepare(
+      "INSERT INTO task_runs (id, task_id, agent_id, status, provider, model) VALUES (?, ?, ?, 'RUNNING', ?, ?)"
+    ).bind(runId, task.id, task.assigned_agent_id, provider, model).run();
+  } catch (error) {
+    await env.DB.prepare(
+      "UPDATE tasks SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'IN_PROGRESS'"
+    ).bind(task.status, task.id).run();
+    throw error;
+  }
+  try {
+    await env.DB.prepare(
+      "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_STARTED', ?, ?)"
+    ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; provider=${provider}; model=${model}`).run();
     const output = await callAIProvider(env, task);
     await env.DB.prepare(
       "UPDATE task_runs SET status = 'SUCCEEDED', result = ?, input_tokens = ?, output_tokens = ?, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
@@ -786,17 +850,24 @@ async function handleMessage(update, env) {
       case "/status":
         reply = "🟢 AI Operations HQ\n\nTelegram Gateway: ONLINE\nBackend: ONLINE\nDatabase D1: TERHUBUNG\nTask Manager: AKTIF\nAI execution: BELUM AKTIF\nQuality Control: BASELINE AKTIF (review owner diperlukan)";
         break;
-      case "/work":
+      case "/work": {
+        if (!args) { reply = "Format: /work <instruksi>"; break; }
+        const id = await createTask(env, chatId, "HQ", args);
+        reply = "✅ Tugas HQ berhasil disimpan.\nID: " + id + "\nWorkspace: HQ\nStatus: CREATED\n\nGunakan /dispatch " + id.slice(0,8) + " lalu /execute " + id.slice(0,8) + " jika mesin AI sudah aktif.";
+        break;
+      }
       case "/workprb":
       case "/worknara": {
         if (!args) { reply = `Format: ${command} <instruksi>`; break; }
-        const workspace = command === "/workprb" ? "PRB" : command === "/worknara" ? "NARA" : "HQ";
+        const workspace = command === "/workprb" ? "PRB" : "NARA";
         const id = await createTask(env, chatId, workspace, args);
-        const routed = await dispatchTask(env, chatId, id.slice(0, 8));
-        const executed = await executeTask(env, chatId, id.slice(0, 8));
-        reply = `🚀 WORKFLOW DIMULAI\nTugas: ${id.slice(0, 8)}\nWorkspace: ${workspace}\n\n${routed}\n\n${executed}`;
+        const stages = await createProductionWorkflow(env, chatId, { id, workspace }, args);
+        reply = "🏭 PRODUCTION WORKFLOW DIBUAT\nWorkspace: " + workspace + "\nBrief: " + args.slice(0, 220) + "\n\n" + stages.map(x => x.order + ". [" + x.id.slice(0,8) + "] " + x.title + "\n   Agent: " + x.agent + " · READY").join("\n") + "\n\nAlur berurutan: selesaikan tahap, jalankan /review lalu /approve. Tahap berikutnya baru dapat dieksekusi setelah tahap sebelumnya disetujui.\nAI inference tetap mengikuti provider dan cost gate.";
         break;
       }
+      case "/productionstatus":
+        reply = args ? await productionStatus(env, chatId, args.trim().split(/\s+/)[0]) : "Format: /productionstatus <workflow-id>";
+        break;
       case "/task":
         if (!args) {
           reply = "Format: /task <instruksi>";

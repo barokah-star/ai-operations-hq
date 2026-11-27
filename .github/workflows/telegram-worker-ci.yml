@@ -22,11 +22,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm install
-      - run: npm test
-      - run: python test/migrations.test.py
-      - run: node --check src/index.js
-      - run: node --check src/github-drafts.js
-      - run: node --check src/agent-memory.js
-      - run: node --check src/tool-registry.js
-      - run: node --check src/task-dependencies.js
+      # Parse every runtime and test module before running tests.
+      - name: Syntax check runtime and test files
+        run: |
+          find src test -type f -name '*.js' -print0 | xargs -0 -r -n1 node --check
+      - name: Install dependencies
+        run: npm install
+      - name: Run unit and integration tests
+        run: npm test
+      - name: Validate SQL migrations
+        run: python test/migrations.test.py
