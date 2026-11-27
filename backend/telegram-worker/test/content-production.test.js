@@ -29,3 +29,13 @@ test("workspace labels remain separate", () => {
   assert.equal(getProductionPackageLabel("NARA"), "NARA QUIET PRODUCTION PACKAGE");
   assert.equal(getProductionPackageLabel("HQ"), "HQ EXECUTION BRIEF");
 });
+
+test("Nara Quiet defaults preserve faceless production, visual identity, and Owner-controlled canon", () => {
+  const prompt = getProductionSystemPrompt("NARA");
+  assert.match(prompt, /do not require the Owner to appear on camera or record their own voice/i);
+  assert.match(prompt, /black, white, and red palette/i);
+  assert.match(prompt, /Gerbang Tak Bernama/);
+  assert.match(prompt, /PROPOSED CANON/);
+  assert.match(prompt, /phone-first pipeline/i);
+  assert.match(prompt, /Javanese cultural atmosphere/i);
+});
