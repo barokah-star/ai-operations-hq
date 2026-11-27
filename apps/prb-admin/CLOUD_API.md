@@ -31,6 +31,8 @@ Configure these only in the Cloudflare Worker environment, never in Git or brows
 - `PRB_ADMIN_SESSION_SECRET`: random secret of at least 32 characters for signing sessions.
 - `PRB_ADMIN_ALLOWED_ORIGINS`: exact comma-separated browser origins. Set only after the admin hostname is selected.
 
+The deployment workflow can provision these three values from GitHub Actions repository secrets after deployment, but only when all three are configured. Add them under **Repository Settings → Secrets and variables → Actions**. The allowed origin is stored as a Worker secret too, so it is not exposed in the static configuration.
+
 The API rejects login and state-changing requests from origins not on the allowlist. CORS supports credentialed requests only for those exact origins. A same-site deployment is preferred.
 
 ## Security boundaries
@@ -39,7 +41,7 @@ This is a single-admin login, not individual employee accounts or role-based acc
 
 ## Deployment boundary
 
-The deployment workflow applies D1 migrations automatically only on pushes to `main`. This branch/PR does not apply migrations or deploy anything. Review and merge approval are required before production deployment.
+The deployment workflow applies D1 migrations and deploys Worker assets on pushes to `main` or manual dispatch. It also provisions PRB secrets after deploy only when all three GitHub repository secrets are present. This branch/PR does not apply remote migrations or deploy anything. Review and merge approval are required before production deployment.
 
 ## Not included yet
 
