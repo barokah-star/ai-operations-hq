@@ -17,7 +17,7 @@ Set Worker secrets:
 - `PRB_ADMIN_PASSWORD`
 - `PRB_ADMIN_SESSION_SECRET` (at least 32 characters)
 
-Set Worker variable:
+Set Worker secret:
 - `PRB_ADMIN_ALLOWED_ORIGINS` to the exact Admin origin, for example `https://your-worker-domain.workers.dev`. Do not include a trailing slash. For custom domains, use the exact origin users will visit.
 
 The D1 migration `0015_prb_recordkeeping.sql` must be applied before production use. The existing deploy workflow applies migrations only on the `main` branch or manual workflow dispatch. This feature branch/PR does not deploy or apply remote migrations.
