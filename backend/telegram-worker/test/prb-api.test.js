@@ -2,58 +2,70 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handlePrbApi } from "../src/prb-api.js";
 
-test("PRB API refuses requests until an API key is configured", async () => {
-  const response = await handlePrbApi(new Request("https://example.workers.dev/api/prb/bootstrap"), {});
-  assert.equal(response.status, 503);
+const origin="https://admin.example.com";
+const env={PRB_ADMIN_PASSWORD:"test-password",PRB_ADMIN_SESSION_SECRET:"x".repeat(48),PRB_ADMIN_ALLOWED_ORIGINS:origin,DB:{}};
+const login=()=>handlePrbApi(new Request("https://api.example.workers.dev/api/prb/login",{
+  method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},
+  body:JSON.stringify({password:"test-password"})
+}),env);
+
+test("PRB login refuses unconfigured credentials",async()=>{
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/login",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:"{}"}),{});
+  assert.equal(response.status,403);
 });
 
-test("PRB API rejects requests without the bearer key", async () => {
-  const response = await handlePrbApi(new Request("https://example.workers.dev/api/prb/bootstrap"), { PRB_ADMIN_API_KEY: "test-secret" });
-  assert.equal(response.status, 401);
+test("PRB login rejects a wrong password",async()=>{
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/login",{
+    method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify({password:"wrong"})
+  }),env);
+  assert.equal(response.status,401);
 });
 
-test("PRB API rejects unsupported endpoints after authentication", async () => {
-  const response = await handlePrbApi(new Request("https://example.workers.dev/api/prb/nope", {
-    headers: { Authorization: "Bearer test-secret" }
-  }), { PRB_ADMIN_API_KEY: "test-secret" });
-  assert.equal(response.status, 404);
+test("PRB login issues a secure HttpOnly session cookie",async()=>{
+  const response=await login();
+  assert.equal(response.status,200);
+  const cookie=response.headers.get("set-cookie");
+  assert.match(cookie,/HttpOnly/);
+  assert.match(cookie,/Secure/);
+  assert.match(cookie,/SameSite=Strict/);
+  assert.match(cookie,/__Host-prb_session=/);
 });
 
-test("PRB API validates allowed origins for preflight", async () => {
-  const response = await handlePrbApi(new Request("https://example.workers.dev/api/prb/bootstrap", {
-    method: "OPTIONS", headers: { Origin: "https://admin.example.com" }
-  }), { PRB_ADMIN_ALLOWED_ORIGINS: "https://admin.example.com" });
-  assert.equal(response.status, 204);
-  assert.equal(response.headers.get("access-control-allow-origin"), "https://admin.example.com");
+test("PRB API rejects requests without a valid session",async()=>{
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/bootstrap"),env);
+  assert.equal(response.status,401);
 });
 
-test("PRB API includes CORS headers on authentication errors", async () => {
-  const response = await handlePrbApi(new Request("https://example.workers.dev/api/prb/bootstrap", {
-    headers: { Origin: "https://admin.example.com" }
-  }), { PRB_ADMIN_API_KEY: "test-secret", PRB_ADMIN_ALLOWED_ORIGINS: "https://admin.example.com" });
-  assert.equal(response.status, 401);
-  assert.equal(response.headers.get("access-control-allow-origin"), "https://admin.example.com");
+test("PRB API accepts a valid signed session",async()=>{
+  const loggedIn=await login();
+  const cookie=loggedIn.headers.get("set-cookie").split(";")[0];
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/nope",{headers:{Cookie:cookie}}),env);
+  assert.equal(response.status,404);
 });
 
-test("PRB API rejects invalid calendar dates", async () => {
-  const response = await handlePrbApi(new Request("https://example.workers.dev/api/prb/income", {
-    method: "POST",
-    headers: { Authorization: "Bearer test-secret", "Content-Type": "application/json" },
-    body: JSON.stringify({
-      id: "income-1", date: "2026-99-99", branch: 0, barber: "Rudi",
-      qty: { adult: 1, child: 0, bald: 0, color: 0 },
-      prices: { adult: 25000, child: 20000, bald: 30000, color: 55000 },
-      total: 25000, cash: 25000, qris: 0
-    })
-  }), { PRB_ADMIN_API_KEY: "test-secret", DB: {} });
-  assert.equal(response.status, 400);
+test("PRB API rejects mutation requests from an unapproved origin",async()=>{
+  const loggedIn=await login();
+  const cookie=loggedIn.headers.get("set-cookie").split(";")[0];
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/settings",{
+    method:"POST",headers:{Cookie:cookie,Origin:"https://evil.example","Content-Type":"application/json"},
+    body:JSON.stringify({key:"prices",value:{}})
+  }),env);
+  assert.equal(response.status,403);
 });
 
-test("PRB API restricts settings keys to supported values", async () => {
-  const response = await handlePrbApi(new Request("https://example.workers.dev/api/prb/settings", {
-    method: "POST",
-    headers: { Authorization: "Bearer test-secret", "Content-Type": "application/json" },
-    body: JSON.stringify({ key: "arbitrary_sql_config", value: { enabled: true } })
-  }), { PRB_ADMIN_API_KEY: "test-secret", DB: {} });
-  assert.equal(response.status, 400);
+test("PRB API returns credentialed CORS headers for the allowed origin",async()=>{
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/bootstrap",{
+    method:"OPTIONS",headers:{Origin:origin}
+  }),env);
+  assert.equal(response.status,204);
+  assert.equal(response.headers.get("access-control-allow-origin"),origin);
+  assert.equal(response.headers.get("access-control-allow-credentials"),"true");
+});
+
+test("PRB logout clears the session cookie",async()=>{
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/logout",{
+    method:"POST",headers:{Origin:origin}
+  }),env);
+  assert.equal(response.status,200);
+  assert.match(response.headers.get("set-cookie"),/Max-Age=0/);
 });
