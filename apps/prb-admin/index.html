@@ -6,10 +6,15 @@
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-<header class="topbar"><a class="brand" href="#"><span class="mark">B</span><span>PRB <small>ADMIN</small></span></a><span class="local-tag">PROTOTIPE LOKAL</span></header>
+<section id="loginGate" class="login-shell">
+ <div class="login-card"><div class="mark">B</div><p class="eyebrow">PANGKAS RAMBUT BAROKAH</p><h1>PRB <em>Admin.</em></h1><p class="muted">Masuk untuk mengelola pencatatan tiga cabang.</p>
+ <form id="loginForm"><label>Password admin<input id="adminPassword" type="password" autocomplete="current-password" required maxlength="256"></label><button class="primary" type="submit">Masuk</button></form><p id="loginError" class="login-error" role="alert"></p><small class="muted">Akses internal. Sesi berakhir otomatis setelah 8 jam.</small></div>
+</section>
+<div id="adminApp" hidden>
+<header class="topbar"><a class="brand" href="#"><span class="mark">B</span><span>PRB <small>ADMIN</small></span></a><div class="top-actions"><span id="cloudStatus" class="local-tag">MENGHUBUNGKAN</span><button id="logoutBtn" class="secondary">Keluar</button></div></header>
 <main class="shell">
 <section class="intro"><div><p class="eyebrow">PANGKAS RAMBUT BAROKAH / INTERNAL</p><h1>Pusat <em>Pencatatan.</em></h1><p class="muted">Catat pendapatan, pembayaran, kas, dan riwayat tiga cabang.</p></div></section>
-<div class="notice"><strong>Catatan penyimpanan:</strong> versi awal ini menyimpan data di browser/perangkat yang digunakan. Gunakan Ekspor Cadangan secara berkala. Data belum tersinkron antar-HP dan belum cocok untuk menjadi satu-satunya arsip keuangan.</div>
+<div class="notice"><strong>Penyimpanan cloud:</strong> data pencatatan tersimpan di database PRB. Gunakan Ekspor Cadangan secara berkala. Gambar QRIS akan ditambahkan setelah penyimpanan file khusus disiapkan.</div>
 <nav class="tabs" aria-label="Menu pencatatan">
 <button class="tab active" data-view="overview">Ringkasan</button><button class="tab" data-view="entry">Pencatatan</button><button class="tab" data-view="cash">Kas</button><button class="tab" data-view="history">Riwayat</button><button class="tab" data-view="reports">Laporan</button><button class="tab" data-view="settings">Pengaturan</button>
 </nav>
@@ -21,30 +26,24 @@
 <section id="entry" class="view">
 <div class="section-head"><div><p class="eyebrow">INPUT HARIAN</p><h2>Catat pendapatan</h2></div></div>
 <form id="entryForm" class="panel form-grid">
-<label>Tanggal<input type="date" id="entryDate" required></label>
-<label>Cabang<select id="entryBranch"></select></label>
+<label>Tanggal<input type="date" id="entryDate" required></label><label>Cabang<select id="entryBranch"></select></label>
 <label>Nama barber<input id="entryBarber" list="barberOptions" placeholder="Contoh: Rudi" required><datalist id="barberOptions"></datalist></label>
 <label>Potong dewasa <span class="hint" id="adultPriceHint"></span><input type="number" id="adultQty" min="0" step="1" value="0"></label>
 <label>Potong anak-anak <span class="hint" id="childPriceHint"></span><input type="number" id="childQty" min="0" step="1" value="0"></label>
 <label>Botak <span class="hint" id="baldPriceHint"></span><input type="number" id="baldQty" min="0" step="1" value="0"></label>
 <label>Semir hitam <span class="hint" id="colorPriceHint"></span><input type="number" id="colorQty" min="0" step="1" value="0"></label>
-<label>Nominal tunai<input type="number" id="cashAmount" min="0" step="1000" value="0"></label>
-<label>Nominal QRIS<input type="number" id="qrisAmount" min="0" step="1000" value="0"></label>
+<label>Nominal tunai<input type="number" id="cashAmount" min="0" step="1000" value="0"></label><label>Nominal QRIS<input type="number" id="qrisAmount" min="0" step="1000" value="0"></label>
 <label class="wide">Keterangan (opsional)<input id="entryNote" placeholder="Catatan tambahan"></label>
 <div class="total-preview wide"><span>Perkiraan pendapatan berdasarkan jumlah potongan</span><strong id="entryTotal">Rp0</strong></div>
-<p class="hint wide">Nominal tunai + QRIS dicatat terpisah. Sistem tidak menghitung bagi hasil atau setoran barber.</p>
-<div class="wide"><button class="primary" type="submit">Simpan pencatatan</button></div>
+<p class="hint wide">Nominal tunai + QRIS dicatat terpisah. Sistem tidak menghitung bagi hasil atau setoran barber.</p><div class="wide"><button class="primary" type="submit">Simpan pencatatan</button></div>
 </form>
-<div class="panel"><h3>Gambar QRIS cabang</h3><p class="muted small">Unggah gambar QRIS agar bisa dibuka kembali dari perangkat ini. Gunakan gambar QRIS resmi milik cabang.</p><div class="form-grid"><label>Cabang<select id="qrisBranch"></select></label><label>Upload gambar QRIS<input type="file" id="qrisFile" accept="image/*"></label></div><div id="qrisPreview" class="qris-preview"></div></div>
 </section>
 <section id="cash" class="view">
 <div class="section-head"><div><p class="eyebrow">KAS TOKO</p><h2>Kas masuk & keluar</h2></div></div>
 <form id="cashForm" class="panel form-grid">
 <label>Tanggal<input type="date" id="cashDate" required></label><label>Cabang<select id="cashBranch"></select></label>
-<label>Jenis<select id="cashType"><option value="in">Kas masuk</option><option value="out">Kas keluar</option></select></label>
-<label>Nominal (Rp)<input type="number" id="cashValue" min="1" step="1000" required></label>
-<label class="wide">Keterangan<input id="cashNote" required placeholder="Contoh: beli perlengkapan toko"></label>
-<div class="wide"><button class="primary" type="submit">Simpan kas</button></div>
+<label>Jenis<select id="cashType"><option value="in">Kas masuk</option><option value="out">Kas keluar</option></select></label><label>Nominal (Rp)<input type="number" id="cashValue" min="1" step="1000" required></label>
+<label class="wide">Keterangan<input id="cashNote" required placeholder="Contoh: beli perlengkapan toko"></label><div class="wide"><button class="primary" type="submit">Simpan kas</button></div>
 </form><div class="panel"><h3>Saldo berdasarkan catatan kas</h3><strong class="big-number" id="cashBalance">Rp0</strong><p class="hint">Saldo ini dihitung dari transaksi kas yang dimasukkan di menu ini, bukan saldo rekening atau QRIS.</p></div>
 </section>
 <section id="history" class="view">
@@ -60,9 +59,12 @@
 </section>
 <section id="settings" class="view">
 <div class="section-head"><div><p class="eyebrow">KONFIGURASI</p><h2>Pengaturan cabang</h2></div></div>
-<div class="panel"><h3>Daftar harga per cabang</h3><p class="muted small">Harga awal di bawah adalah nilai sementara berdasarkan informasi yang pernah dibahas. Periksa dan ubah sebelum digunakan untuk pencatatan nyata.</p><div id="priceSettings"></div></div>
+<div class="panel"><h3>Daftar harga per cabang</h3><p class="muted small">Harga awal bersifat sementara. Periksa dan ubah sebelum digunakan untuk pencatatan nyata. Catatan lama menyimpan harga saat transaksi dibuat.</p><div id="priceSettings"></div></div>
 <div class="panel"><h3>Daftar barber</h3><label>Cabang<select id="staffBranch"></select></label><form id="staffForm" class="inline-form"><input id="staffName" placeholder="Nama barber" required><button class="secondary" type="submit">Tambah barber</button></form><div id="staffList"></div></div>
-<div class="panel backup"><h3>Cadangan data</h3><p class="muted small">Ekspor untuk menyimpan salinan JSON. Impor untuk memulihkan data dari file cadangan PRB Admin.</p><div class="actions"><button id="exportBtn" class="secondary">Ekspor cadangan</button><label class="file-button">Impor cadangan<input type="file" id="importFile" accept="application/json"></label><button id="clearBtn" class="danger">Hapus seluruh data lokal</button></div></div>
+<div class="panel backup"><h3>Cadangan data</h3><p class="muted small">Ekspor untuk menyimpan salinan data cloud dalam format JSON.</p><div class="actions"><button id="exportBtn" class="secondary">Ekspor cadangan</button></div></div>
 </section>
-<footer>PRB ADMIN · PROTOTIPE PENCATATAN · DATA DEMO TIDAK DISEDIAKAN</footer>
-</main><script src="./app.js"></script></body></html>
+<footer>PRB ADMIN · CLOUD RECORDKEEPING</footer>
+</main>
+</div>
+<script src="./app.js"></script>
+</body></html>

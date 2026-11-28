@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "backend/telegram-worker/**"
+      - "apps/prb-admin/**"
       - ".github/workflows/telegram-worker-ci.yml"
   push:
     branches: [main]
@@ -26,6 +27,7 @@ jobs:
       - name: Syntax check runtime and test files
         run: |
           find src test -type f -name '*.js' -print0 | xargs -0 -r -n1 node --check
+          node --check ../../apps/prb-admin/app.js
       - name: Install dependencies
         run: npm install
       - name: Run unit and integration tests
