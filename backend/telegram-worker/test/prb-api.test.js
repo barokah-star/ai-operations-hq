@@ -110,3 +110,13 @@ test("PRB settings rejects malformed staff lists",async()=>{
   }),env);
   assert.equal(response.status,400);
 });
+
+test("PRB date validation rejects impossible calendar dates",async()=>{
+  const loggedIn=await login();
+  const cookie=loggedIn.headers.get("set-cookie").split(";")[0];
+  const response=await handlePrbApi(new Request("https://api.example.workers.dev/api/prb/income",{
+    method:"POST",headers:{Cookie:cookie,Origin:origin,"Content-Type":"application/json"},
+    body:JSON.stringify({id:"x",date:"2026-02-31",branch:0,barber:"A",qty:{},prices:{},total:1,cash:1,qris:0})
+  }),env);
+  assert.equal(response.status,400);
+});
