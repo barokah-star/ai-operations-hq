@@ -113,8 +113,6 @@ export async function handlePrbApi(request,env){
       if(!settingKeys.has(x.key)||typeof x.value==="undefined")return respond({error:"Kunci pengaturan tidak diizinkan."},400);
       if(x.key==="prices"&&!validPrices(x.value))return respond({error:"Format atau nilai harga cabang tidak valid."},400);
       if(x.key==="staff"&&!validStaff(x.value))return respond({error:"Daftar barber tidak valid atau memiliki nama duplikat."},400);
-      if(x.key==="prices"&&!validPrices(x.value))return respond({error:"Format atau nilai harga cabang tidak valid."},400);
-      if(x.key==="staff"&&!validStaff(x.value))return respond({error:"Daftar barber tidak valid atau memiliki nama duplikat."},400);\n      if(x.key==="prices"&&!validPrices(x.value))return respond({error:"Format harga atau ketersediaan layanan tidak valid."},400);\n      if(x.key==="staff"&&!validStaff(x.value))return respond({error:"Daftar barber tidak valid. Maksimal 50 nama per cabang."},400);
       result=await env.DB.prepare("INSERT INTO prb_settings (setting_key,setting_value,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=CURRENT_TIMESTAMP").bind(x.key,JSON.stringify(x.value)).run();
     }else if(request.method==="DELETE"&&resource==="income"&&id){
       result=await env.DB.prepare("DELETE FROM prb_income WHERE id=?").bind(id).run();
