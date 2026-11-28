@@ -36,7 +36,23 @@ async function validSession(token,secret){
 function cookieValue(request){
   const cookies=request.headers.get("Cookie")||"";
   const item=cookies.split(";").map(x=>x.trim()).find(x=>x.startsWith(COOKIE+"="));
-  return item?decodeURIComponent(item.slice(COOKIE.length+1)):"";
+  if(!item)return "";
+  try{return decodeURIComponent(item.slice(COOKIE.length+1))}catch{return ""}
+}
+function validPrices(value){
+  const keys=["adult","child","bald","color"];
+  return Array.isArray(value)&&value.length===3&&value.every((p,i)=>
+    p&&typeof p==="object"&&!Array.isArray(p)&&
+    keys.every(k=>int(p[k],0,1000000))&&
+    typeof p.colorAvailable==="boolean"&&typeof p.baldAvailable==="boolean"&&
+    (i===0||(!p.colorAvailable&&Number(p.color)===0))
+  );
+}
+function validStaff(value){
+  return Array.isArray(value)&&value.length===3&&value.every(list=>
+    Array.isArray(list)&&list.length<=100&&list.every(n=>typeof n==="string"&&n.trim().length>0&&n.trim().length<=60)&&
+    new Set(list.map(n=>n.trim().toLocaleLowerCase())).size===list.length
+  );
 }
 function cookieHeader(value,maxAge){
   return COOKIE+"="+(value||"")+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+maxAge;
@@ -97,6 +113,8 @@ export async function handlePrbApi(request,env){
     }else if(request.method==="POST"&&resource==="settings"){
       const x=await request.json();
       if(!settingKeys.has(x.key)||typeof x.value==="undefined")return respond({error:"Kunci pengaturan tidak diizinkan."},400);
+      if(x.key==="prices"&&!validPrices(x.value))return respond({error:"Format atau nilai harga cabang tidak valid."},400);
+      if(x.key==="staff"&&!validStaff(x.value))return respond({error:"Daftar barber tidak valid atau memiliki nama duplikat."},400);
       if(x.key==="prices"&&!validPrices(x.value))return respond({error:"Format atau nilai harga cabang tidak valid."},400);
       if(x.key==="staff"&&!validStaff(x.value))return respond({error:"Daftar barber tidak valid atau memiliki nama duplikat."},400);\n      if(x.key==="prices"&&!validPrices(x.value))return respond({error:"Format harga atau ketersediaan layanan tidak valid."},400);\n      if(x.key==="staff"&&!validStaff(x.value))return respond({error:"Daftar barber tidak valid. Maksimal 50 nama per cabang."},400);
       result=await env.DB.prepare("INSERT INTO prb_settings (setting_key,setting_value,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=CURRENT_TIMESTAMP").bind(x.key,JSON.stringify(x.value)).run();
