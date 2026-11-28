@@ -84,7 +84,7 @@ export async function handlePrbApi(request,env){
       result={settings:Object.fromEntries((settings.results||[]).map(x=>[x.setting_key,JSON.parse(x.setting_value)])),income:income.results||[],cash:cash.results||[]};
     }else if(request.method==="POST"&&resource==="income"){
       const x=await request.json(),keys=["adult","child","bald","color"],quantities=x.qty||{},prices=x.prices||{};
-      const valid=typeof x.id==="string"&&x.id.length>0&&x.id.length<=100&&validDate(x.date)&&int(x.branch,0,2)&&String(x.barber||"").trim().length>0&&keys.every(k=>int(quantities[k]??0,0,1000)&&int(prices[k]??0,0,10000000))&&int(x.total)&&int(x.cash)&&int(x.qris)&&Number(x.cash)+Number(x.qris)<=20000000;
+      const valid=typeof x.id==="string"&&x.id.length>0&&x.id.length<=100&&validDate(x.date)&&int(x.branch,0,2)&&String(x.barber||"").trim().length>0&&keys.every(k=>int(quantities[k]??0,0,1000)&&int(prices[k]??0,0,10000000))&&int(x.total,1,20000000)&&int(x.cash,0,20000000)&&int(x.qris,0,20000000)&&Number(x.cash)+Number(x.qris)<=20000000;
       if(!valid)return respond({error:"Data pendapatan tidak valid."},400);
       if(Number(x.branch)!==0&&(Number(quantities.color)!==0||Number(prices.color)!==0))return respond({error:"Layanan semir hitam hanya tersedia di Cabang 1."},400);
       const calculated=keys.reduce((sum,k)=>sum+Number(quantities[k]||0)*Number(prices[k]||0),0);
@@ -96,7 +96,9 @@ export async function handlePrbApi(request,env){
       result=await env.DB.prepare("INSERT INTO prb_cash (id,record_date,branch,entry_type,amount,note) VALUES (?,?,?,?,?,?)").bind(x.id,x.date,Number(x.branch),x.type,Number(x.amount),String(x.note).slice(0,500)).run();
     }else if(request.method==="POST"&&resource==="settings"){
       const x=await request.json();
-      if(!settingKeys.has(x.key)||typeof x.value==="undefined")return respond({error:"Kunci pengaturan tidak diizinkan."},400);\n      if(x.key==="prices"&&!validPrices(x.value))return respond({error:"Format harga atau ketersediaan layanan tidak valid."},400);\n      if(x.key==="staff"&&!validStaff(x.value))return respond({error:"Daftar barber tidak valid. Maksimal 50 nama per cabang."},400);
+      if(!settingKeys.has(x.key)||typeof x.value==="undefined")return respond({error:"Kunci pengaturan tidak diizinkan."},400);
+      if(x.key==="prices"&&!validPrices(x.value))return respond({error:"Format atau nilai harga cabang tidak valid."},400);
+      if(x.key==="staff"&&!validStaff(x.value))return respond({error:"Daftar barber tidak valid atau memiliki nama duplikat."},400);\n      if(x.key==="prices"&&!validPrices(x.value))return respond({error:"Format harga atau ketersediaan layanan tidak valid."},400);\n      if(x.key==="staff"&&!validStaff(x.value))return respond({error:"Daftar barber tidak valid. Maksimal 50 nama per cabang."},400);
       result=await env.DB.prepare("INSERT INTO prb_settings (setting_key,setting_value,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=CURRENT_TIMESTAMP").bind(x.key,JSON.stringify(x.value)).run();
     }else if(request.method==="DELETE"&&resource==="income"&&id){
       result=await env.DB.prepare("DELETE FROM prb_income WHERE id=?").bind(id).run();
