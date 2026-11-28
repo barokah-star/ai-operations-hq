@@ -2,8 +2,6 @@ const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{stat
 const validDate=s=>{if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const [y,m,d]=s.split("-").map(Number);const date=new Date(Date.UTC(y,m-1,d));return date.getUTCFullYear()===y&&date.getUTCMonth()===m-1&&date.getUTCDate()===d};
 const int=(v,min=0,max=10000000)=>Number.isSafeInteger(Number(v))&&Number(v)>=min&&Number(v)<=max;
 const settingKeys=new Set(["prices","staff"]);
-const validPrices=value=>Array.isArray(value)&&value.length===3&&value.every((p,i)=>p&&typeof p==="object"&&!Array.isArray(p)&&["adult","child","bald","color"].every(k=>int(p[k],0,10000000))&&typeof p.colorAvailable==="boolean"&&typeof p.baldAvailable==="boolean"&&(i===0||(!p.colorAvailable&&Number(p.color)===0)));
-const validStaff=value=>Array.isArray(value)&&value.length===3&&value.every(list=>Array.isArray(list)&&list.length<=50&&list.every(n=>typeof n==="string"&&n.trim().length>0&&n.trim().length<=100));
 const COOKIE="__Host-prb_session";
 const SESSION_SECONDS=8*60*60;
 const encoder=new TextEncoder();
