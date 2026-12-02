@@ -227,6 +227,6 @@ test("planning budget ceiling is not silently treated as provider-side billing c
   const plan = await readFile(new URL("../../../architecture/AI_WORKFORCE_ZERO_COST_ROLLOUT.md", import.meta.url), "utf8");
   assert.match(plan, /IDR 100,000 per month/);
   assert.match(plan, /not a provider-side spending cap/i);
-  assert.match(plan, /Paid execution policy: OFF/);
+  assert.match(plan, /Current paid execution policy: OFF/);
   assert.match(plan, /NULL\/unpriced usage as zero cost/);
 });
