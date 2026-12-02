@@ -1,0 +1,32 @@
+name: Telegram Worker CI
+
+on:
+  pull_request:
+    paths:
+      - "backend/telegram-worker/**"
+      - ".github/workflows/telegram-worker-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/telegram-worker/**"
+      - ".github/workflows/telegram-worker-ci.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/telegram-worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install
+      - run: npm test
+      - run: python test/migrations.test.py
+      - run: node --check src/index.js
+      - run: node --check src/github-drafts.js
+      - run: node --check src/agent-memory.js
+      - run: node --check src/tool-registry.js
+      - run: node --check src/task-dependencies.js
