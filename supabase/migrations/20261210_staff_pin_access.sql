@@ -91,6 +91,7 @@ begin
   if v_branch is null then raise exception 'Sesi berakhir. Masukkan kode cabang dan PIN kembali.'; end if;
   select jsonb_build_object(
     'branch',jsonb_build_object('id',b.id,'name',b.name),
+    'has_qris',exists(select 1 from storage.objects o where o.bucket_id='branch-qris' and o.name=v_branch::text||'/qris'),
     'barbers',coalesce((select jsonb_agg(jsonb_build_object('id',x.id,'display_name',x.display_name) order by x.display_name) from public.barbers x where x.branch_id=v_branch and x.is_active),'[]'::jsonb),
     'services',coalesce((select jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'price_idr',s.price_idr) order by s.name) from public.services s where s.branch_id=v_branch and s.is_active),'[]'::jsonb)
   ) into v_result from public.branches b where b.id=v_branch;
