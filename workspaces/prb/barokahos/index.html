@@ -34,7 +34,7 @@ let user=null,profile=null,branch=null,barbers=[],services=[],tab='home',pick={b
 const tabs=[['home','Beranda'],['cashier','Kasir'],['expense','Keluar'],['history','Riwayat'],['settings','Atur']];
 function msg(id,text,kind='error'){ $(id).innerHTML='<div class="'+kind+'">'+text+'</div>'; }
 function safe(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-async function login(){ $('loginMsg').innerHTML='';const email=$('email').value.trim(),password=$('password').value;if(!email||!password)return msg('loginMsg','Isi email dan kata sandi.');$('loginBtn').disabled=true;const {error}=await db.auth.signInWithPassword({email,password});$('loginBtn').disabled=false;if(error)return msg('loginMsg',safe(error.message));await boot();}
+async function login(){ $('loginMsg').innerHTML='';const email=$('email').value.trim(),password=$('password').value;if(!email||!password)return msg('loginMsg','Isi email dan kata sandi.');$('loginBtn').disabled=true;const {error}=await db.auth.signInWithPassword({email,password});$('loginBtn').disabled=false;if(error)return msg('loginMsg',safe(error.message));}
 async function logout(){await db.auth.signOut();user=null;profile=null;$('app').classList.add('hidden');$('tabs').classList.add('hidden');$('setup').classList.add('hidden');$('login').classList.remove('hidden');$('who').textContent='Pangkas Rambut Barokah';}
 async function boot(){const {data:{user:u}}=await db.auth.getUser();user=u;if(!user){$('login').classList.remove('hidden');return;}
 $('login').classList.add('hidden');const {data:p,error}=await db.from('profiles').select('user_id,display_name,role,branch_id,is_active').eq('user_id',user.id).maybeSingle();
@@ -62,7 +62,6 @@ if(t.id==='loginBtn')await login();if(t.id==='logout'||t.id==='logoutSetup')awai
 if(t.id==='saveIncome'){if(!pick.barber||!pick.service)return msg('notice','Pilih barber dan layanan terlebih dahulu.');const s=services.find(x=>x.id===pick.service);await insertRecord({record_type:'income',category:s.name,service_id:s.id,barber_id:pick.barber,amount_idr:s.price_idr,payment_method:pick.payment});pick.service='';}
 if(t.id==='saveExpense'){const category=$('expCategory').value.trim(),amount=Number($('expAmount').value),note=$('expNote').value.trim();if(!category||!Number.isInteger(amount)||amount<1)return msg('notice','Isi keterangan dan nominal yang benar.');await insertRecord({record_type:'expense',category,amount_idr:amount,payment_method:'other',note});}
 }catch(err){msg('notice','Tidak berhasil: '+safe(err.message));}});
-$('loginBtn').addEventListener('click',login);$('logoutSetup').addEventListener('click',logout);
 db.auth.onAuthStateChange((_event,session)=>{if(session?.user)boot();});
 boot();
 </script>
