@@ -14,16 +14,18 @@ The mobile-first app is at `../index.html`. It uses Supabase Auth and the Supaba
 - The frontend has login, branch-scoped dashboard, Kasir, Pengeluaran, Riwayat, barber setup, and logout. It is not deployed yet.
 - The SQL files in `migrations/` are historical drafts and do not yet exactly reproduce the live hardened schema. Do not reapply them to the live project.
 
-## Deploy as a static site
+## Deploy with GitHub Pages
 
-Use Cloudflare Pages with the GitHub repository `barokah-star/ai-operations-hq`:
-- Production branch: `main`
-- Root directory: `workspaces/prb/barokahos`
-- Build command: leave blank
-- Build output directory: leave blank or use the root directory default for a no-build static site
-- The entry page is `index.html`
+A workflow is committed at `.github/workflows/deploy-barokahos.yml`. It publishes the static app from `workspaces/prb/barokahos` whenever that folder changes on `main`.
 
-After deployment, configure the deployed URL in Supabase Authentication URL Configuration as the Site URL and add it to the Redirect URLs if using email confirmation or recovery links.
+One-time repository setup:
+1. Open the repository on GitHub.
+2. Go to Settings → Pages.
+3. Under Build and deployment, choose **GitHub Actions** as the source.
+4. Open Actions and check the workflow named **Deploy BarokahOS to GitHub Pages**. The first deployment should publish the site URL shown in the workflow deployment environment.
+5. In Supabase Dashboard → Authentication → URL Configuration, set that published URL as the Site URL and add it to Redirect URLs.
+
+The Pages workflow was added to the repository, but deployment has not yet been confirmed. Do not share a live URL until GitHub Actions reports a successful deployment.
 
 ## First owner account
 
