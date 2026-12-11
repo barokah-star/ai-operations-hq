@@ -53,7 +53,7 @@ async function mountOffice3D(){
   const THREE=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
   if(!document.getElementById('office3d'))return;
   const scene=new THREE.Scene();scene.background=new THREE.Color(0x10271b);
-  const camera=new THREE.PerspectiveCamera(34,1,.1,100);camera.position.set(12,14,16);camera.lookAt(0,0,0);
+  const camera=new THREE.PerspectiveCamera(36,1,.1,100);camera.position.set(10.8,11.5,13.2);camera.lookAt(0,.32,-.55);
   const renderer=new THREE.WebGLRenderer({antialias:false,alpha:false,powerPreference:'low-power'});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));renderer.shadowMap.enabled=false;renderer.outputColorSpace=THREE.SRGBColorSpace;host.appendChild(renderer.domElement);
   const hemi=new THREE.HemisphereLight(0xd8ffe6,0x203728,2.1);scene.add(hemi);
   const sun=new THREE.DirectionalLight(0xffe5b8,2.2);sun.position.set(7,12,6);scene.add(sun);
@@ -105,19 +105,45 @@ async function mountOffice3D(){
    g.userData={...data,bead,armL,armR,nameTag};scene.add(g);agentMeshes.push(g);return g;
   }
   agentInfo.forEach(createChibi);
+  const wallMat=new THREE.MeshStandardMaterial({color:0x254b37,roughness:.92});
+  const trimMat=new THREE.MeshStandardMaterial({color:0x73c99a,roughness:.65});
+  const glassMat=new THREE.MeshStandardMaterial({color:0x8edbc0,transparent:true,opacity:.34,roughness:.2});
+  const woodMat=new THREE.MeshStandardMaterial({color:0x98704b,roughness:.86});
+  const darkMat=new THREE.MeshStandardMaterial({color:0x293a32,roughness:.8});
+  const screenMat=new THREE.MeshStandardMaterial({color:0x77e7b4,emissive:0x1b6745,emissiveIntensity:.7});
+  const addBox=(parent,geo,mat,x,y,z)=>{const o=new THREE.Mesh(geo,mat);o.position.set(x,y,z);parent.add(o);return o;};
   roomData.forEach((r,i)=>{
-   const mat=new THREE.MeshStandardMaterial({color:r[3],roughness:.95});
-   const tile=new THREE.Mesh(new THREE.BoxGeometry(2.25,.18,2.15),mat);tile.position.set(r[1],.02,r[2]);tile.userData={name:r[0],index:i};scene.add(tile);clickable.push(tile);
-   const back=new THREE.Mesh(new THREE.BoxGeometry(2.15,.9,.12),new THREE.MeshStandardMaterial({color:0x183a29}));back.position.set(r[1],.52,r[2]-1.02);scene.add(back);
-   const desk=new THREE.Mesh(new THREE.BoxGeometry(.8,.12,.42),new THREE.MeshStandardMaterial({color:0x8c6848}));desk.position.set(r[1],.43,r[2]+.12);scene.add(desk);
-   const legmat=new THREE.MeshStandardMaterial({color:0x493c2e});
-   [-.32,.32].forEach(dx=>[-.12,.12].forEach(dz=>{const leg=new THREE.Mesh(new THREE.BoxGeometry(.06,.38,.06),legmat);leg.position.set(r[1]+dx,.22,r[2]+.12+dz);scene.add(leg);}));
-   const monitor=new THREE.Mesh(new THREE.BoxGeometry(.3,.22,.045),new THREE.MeshStandardMaterial({color:0x8fe7bd,emissive:0x17432c}));monitor.position.set(r[1],.62,r[2]-.02);scene.add(monitor);
-   if(i===4||i===5||i===8||i===9){
-    const body=new THREE.Mesh(new THREE.CapsuleGeometry(.17,.32,3,5),new THREE.MeshStandardMaterial({color:i===9?0xb79be8:0x9ce9bd}));body.position.set(r[1]+.45,.48,r[2]+.35);scene.add(body);
-    const head=new THREE.Mesh(new THREE.SphereGeometry(.19,8,6),new THREE.MeshStandardMaterial({color:0xf2c9a5}));head.position.set(r[1]+.45,.86,r[2]+.35);scene.add(head);
-    const hair=new THREE.Mesh(new THREE.SphereGeometry(.195,8,5,0,Math.PI*2,0,Math.PI*.55),new THREE.MeshStandardMaterial({color:i===9?0x34264b:0x3a3028}));hair.position.set(r[1]+.45,.9,r[2]+.35);scene.add(hair);
-   }
+   const room=new THREE.Group();room.position.set(r[1],0,r[2]);scene.add(room);
+   const tile=addBox(room,new THREE.BoxGeometry(2.28,.16,2.18),new THREE.MeshStandardMaterial({color:r[3],roughness:.94}),0,.02,0);tile.userData={name:r[0],index:i};clickable.push(tile);
+   // Cutaway walls, open toward the viewer.
+   addBox(room,new THREE.BoxGeometry(2.28,1.02,.13),wallMat,0,.58,-1.03);
+   addBox(room,new THREE.BoxGeometry(.13,1.02,2.08),wallMat,-1.08,.58,0);
+   addBox(room,new THREE.BoxGeometry(.13,1.02,2.08),wallMat,1.08,.58,0);
+   addBox(room,new THREE.BoxGeometry(.72,.58,.10),wallMat,-.70,.36,1.03);
+   addBox(room,new THREE.BoxGeometry(.72,.58,.10),wallMat,.70,.36,1.03);
+   // Window, trim and wall lighting.
+   addBox(room,new THREE.BoxGeometry(1.08,.42,.035),glassMat,0,.77,-.955);
+   addBox(room,new THREE.BoxGeometry(1.12,.045,.045),trimMat,0,.99,-.925);
+   addBox(room,new THREE.BoxGeometry(.045,.46,.045),trimMat,-.56,.77,-.925);
+   addBox(room,new THREE.BoxGeometry(.045,.46,.045),trimMat,.56,.77,-.925);
+   // Desk, legs, monitor, keyboard and chair.
+   addBox(room,new THREE.BoxGeometry(.94,.10,.48),woodMat,0,.48,-.12);
+   [-.39,.39].forEach(dx=>[-.29,.05].forEach(dz=>addBox(room,new THREE.BoxGeometry(.055,.45,.055),darkMat,dx,.24,dz)));
+   addBox(room,new THREE.BoxGeometry(.36,.25,.055),darkMat,0,.66,-.29);
+   addBox(room,new THREE.BoxGeometry(.30,.19,.025),screenMat,0,.67,-.253);
+   addBox(room,new THREE.BoxGeometry(.28,.025,.13),darkMat,0,.535,-.015);
+   addBox(room,new THREE.BoxGeometry(.40,.08,.38),darkMat,0,.22,.55);
+   addBox(room,new THREE.BoxGeometry(.38,.36,.08),darkMat,0,.42,.72);
+   // Room-specific furnishing and visual identity.
+   if(i===0){addBox(room,new THREE.BoxGeometry(.58,.62,.12),woodMat,-.70,.43,-.25);for(let k=0;k<3;k++)addBox(room,new THREE.BoxGeometry(.42,.035,.20),trimMat,-.70,.22+k*.18,-.16);addBox(room,new THREE.BoxGeometry(.34,.34,.34),new THREE.MeshStandardMaterial({color:0x1c6545}),.76,.28,.66);}
+   else if(i===1){addBox(room,new THREE.BoxGeometry(.34,.78,.38),woodMat,-.77,.49,-.45);for(let k=0;k<3;k++)addBox(room,new THREE.BoxGeometry(.36,.035,.40),trimMat,-.77,.27+k*.22,-.45);}
+   else if(i===2){addBox(room,new THREE.BoxGeometry(.38,.38,.06),new THREE.MeshStandardMaterial({color:0xd78bb8}),.72,.75,-.94);addBox(room,new THREE.BoxGeometry(.25,.18,.08),new THREE.MeshStandardMaterial({color:0x8053a1}),.72,.48,-.85);}
+   else if(i===3){addBox(room,new THREE.BoxGeometry(.38,.30,.08),darkMat,.72,.66,-.20);addBox(room,new THREE.BoxGeometry(.30,.22,.025),screenMat,.72,.67,-.15);}
+   else if(i===7){addBox(room,new THREE.BoxGeometry(1.05,.10,.54),woodMat,0,.42,.45);[-.38,0,.38].forEach(x=>addBox(room,new THREE.BoxGeometry(.24,.32,.24),darkMat,x,.24,.82));}
+   else if(i===8||i===9){const panelMat=new THREE.MeshStandardMaterial({color:i===8?0x176b49:0x604080,emissive:i===8?0x092d1d:0x241338});addBox(room,new THREE.BoxGeometry(.78,.34,.055),panelMat,0,.83,-.93);addBox(room,new THREE.BoxGeometry(.34,.035,.035),trimMat,0,.60,-.89);}
+   const potMat=new THREE.MeshStandardMaterial({color:0x9b7653});
+   addBox(room,new THREE.CylinderGeometry(.10,.13,.18,7),potMat,.82,.17,.78);
+   addBox(room,new THREE.DodecahedronGeometry(.20,0),new THREE.MeshStandardMaterial({color:0x55a76e}),.82,.42,.78);
   });
   const edge=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(12.7,.45,7.3)),new THREE.LineBasicMaterial({color:0x70c994}));edge.position.y=.05;scene.add(edge);
   const resize=()=>{if(!host.isConnected)return;const w=Math.max(280,host.clientWidth),h=Math.max(280,Math.min(430,host.clientWidth*.78));camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);};resize();
@@ -126,7 +152,7 @@ async function mountOffice3D(){
   renderer.domElement.addEventListener('pointermove',e=>{if(!down)return;rot+=(e.clientX-lastX)*.008;tilt=Math.max(-.25,Math.min(.35,tilt+(e.clientY-lastY)*.004));lastX=e.clientX;lastY=e.clientY;});
   renderer.domElement.addEventListener('pointerup',e=>{down=false;const rect=renderer.domElement.getBoundingClientRect();const p=new THREE.Vector2(((e.clientX-rect.left)/rect.width)*2-1,-((e.clientY-rect.top)/rect.height)*2+1);const ray=new THREE.Raycaster();ray.setFromCamera(p,camera);const hit=ray.intersectObjects(clickable);const agentHit=ray.intersectObjects(agentMeshes,true);const info=document.getElementById('roomInfo');if(agentHit.length){let obj=agentHit[0].object;while(obj.parent&&!obj.userData.name)obj=obj.parent;const d=obj.userData;if(info)info.innerHTML='<b>'+d.name+' · '+d.role+'</b><small>Lokasi: '+d.room+' · Status demo: '+d.status+'. '+(d.status==='Working'?'Animasi tangan aktif menandakan simulasi bekerja.':d.status==='Waiting'?'Menunggu instruksi atau persetujuan.':'Siaga, belum ada tugas aktif.')+'</small>';}else if(hit.length){const d=hit[0].object.userData;if(info)info.innerHTML='<b>'+d.name+'</b><small>Area kantor virtual · pilih ruangan ini untuk melihat fungsi dan tim terkait.</small>';}}); 
   renderer.domElement.addEventListener('pointercancel',()=>down=false);
-  let frame=0;function animate(){if(!host.isConnected){renderer.dispose();return;}frame=requestAnimationFrame(animate);if(!down){rot+=.0007;}const t=performance.now()*.001;agentMeshes.forEach((g,i)=>{const active=g.userData.status==='Working';const waiting=g.userData.status==='Waiting';const speed=active?5.5:waiting?1.1:1.8;g.position.y=.12+Math.sin(t*(active?2.8:1.5)+i)*.018;g.rotation.y=Math.sin(t*.55+i)*.045;g.userData.armL.rotation.z=-.48+Math.sin(t*speed+i)* (active?.22:.045);g.userData.armR.rotation.z=.48-Math.sin(t*speed+i+1)* (active?.22:.045);g.userData.bead.scale.setScalar(1+Math.sin(t*(active?4:1.5)+i)*.12);});camera.position.set(Math.sin(rot)*18,14+tilt*8,Math.cos(rot)*18);camera.lookAt(0,.1,0);renderer.render(scene,camera);}animate();
+  let frame=0;function animate(){if(!host.isConnected){renderer.dispose();return;}frame=requestAnimationFrame(animate);if(!down){rot+=.0007;}const t=performance.now()*.001;agentMeshes.forEach((g,i)=>{const active=g.userData.status==='Working';const waiting=g.userData.status==='Waiting';const speed=active?5.5:waiting?1.1:1.8;g.position.y=.12+Math.sin(t*(active?2.8:1.5)+i)*.018;g.rotation.y=Math.sin(t*.55+i)*.045;g.userData.armL.rotation.z=-.48+Math.sin(t*speed+i)* (active?.22:.045);g.userData.armR.rotation.z=.48-Math.sin(t*speed+i+1)* (active?.22:.045);g.userData.bead.scale.setScalar(1+Math.sin(t*(active?4:1.5)+i)*.12);});camera.position.set(Math.sin(rot)*14.8,11.2+tilt*6,Math.cos(rot)*14.8);camera.lookAt(0,.28,-.45);renderer.render(scene,camera);}animate();
   if(window.ResizeObserver){new ResizeObserver(resize).observe(host);}else window.addEventListener('resize',resize);
  }catch(err){host.innerHTML='<div style="padding:28px;text-align:center;color:#b7d9c3">3D tidak dapat dimuat pada browser ini. Gunakan mode Lite untuk melihat denah kantor.<br><small>'+String(err).slice(0,130)+'</small></div>';}
 }
