@@ -1,0 +1,74 @@
+name: Deploy AI Operations HQ to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "workspaces/prb/barokahos/**"
+      - "workspaces/ai-virtual-office/**"
+      - ".github/workflows/ai-hq-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: ai-operations-hq-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Assemble combined website
+        run: |
+          mkdir -p _site/workspaces/prb _site/workspaces/ai-virtual-office
+          cp -R workspaces/prb/barokahos _site/workspaces/prb/barokahos
+          cp -R workspaces/ai-virtual-office/. _site/workspaces/ai-virtual-office/
+          cat > _site/index.html <<'EOF'
+          <!doctype html>
+          <html lang="id">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <meta name="theme-color" content="#07130f">
+            <title>AI Operations HQ</title>
+            <style>
+              *{box-sizing:border-box}body{margin:0;padding:24px;background:#07130f;color:#e9f7ee;font:16px system-ui,sans-serif}
+              main{max-width:760px;margin:8vh auto}.eyebrow{color:#8ee8b7;letter-spacing:2px;font-size:12px}
+              h1{font-size:clamp(32px,7vw,54px);margin:10px 0}p{color:#a9c1b2;line-height:1.6}
+              .apps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:28px}
+              a{display:block;text-decoration:none;color:inherit;background:#10251a;border:1px solid #28543e;border-radius:18px;padding:20px}
+              a:hover{border-color:#38c987;background:#143323}b{display:block;font-size:19px;margin-bottom:8px}.go{color:#8ee8b7;font-size:13px}
+            </style>
+          </head>
+          <body><main>
+            <div class="eyebrow">PRB AI COMPANY × NARA QUIET STUDIO</div>
+            <h1>AI Operations HQ</h1>
+            <p>Satu pusat akses untuk aplikasi operasional dan kantor virtual AI.</p>
+            <section class="apps">
+              <a href="./workspaces/prb/barokahos/"><b>BarokahOS</b><p>Sistem operasional Pangkas Rambut Barokah.</p><span class="go">Buka aplikasi →</span></a>
+              <a href="./workspaces/ai-virtual-office/"><b>AI Virtual Office</b><p>Prototype kantor virtual, AI Chat, Task Board, dan monitoring.</p><span class="go">Buka prototype →</span></a>
+            </section>
+          </main></body></html>
+          EOF
+
+      - name: Upload combined site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
