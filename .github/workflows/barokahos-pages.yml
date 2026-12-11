@@ -1,11 +1,6 @@
 name: Deploy BarokahOS to GitHub Pages
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "workspaces/prb/barokahos/**"
-      - ".github/workflows/barokahos-pages.yml"
   workflow_dispatch:
 
 permissions:
