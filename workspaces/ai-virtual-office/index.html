@@ -61,6 +61,49 @@ async function mountOffice3D(){
   const grid=new THREE.GridHelper(12,12,0x4b8c65,0x315c43);grid.position.y=-.035;scene.add(grid);
   const roomData=[['Owner Office',-4.8,-2.45,0x267a50],['Research',-2.4,-2.45,0x315c46],['Creative',0,-2.45,0x315c46],['Technical',2.4,-2.45,0x315c46],['AI Manager',4.8,-2.45,0x26865a],['Main Office',-4.8,0,0x315c46],['Operations',-2.4,0,0x315c46],['Meeting',0,0,0x315c46],['PRB Division',2.4,0,0x267a50],['Nara Quiet',4.8,0,0x59427d]];
   const clickable=[];
+  const agentMeshes=[];
+  const agentInfo=[
+   {name:'Reno',role:'Research Agent',room:'Research Room',x:-2.4,z:-2.45,shirt:0x70b8e8,hair:0x40302a,accent:0xf2d28a,status:'Idle',accessory:'glasses'},
+   {name:'Luna',role:'Creative Agent',room:'Creative Studio',x:0,z:-2.45,shirt:0xe6a2c8,hair:0x34243a,accent:0xf4c1a2,status:'Working',accessory:'beret'},
+   {name:'Kaito',role:'Technical Agent',room:'Technical Room',x:2.4,z:-2.45,shirt:0x79a6ee,hair:0x292d39,accent:0x8ee8c0,status:'Working',accessory:'headset'},
+   {name:'Mira',role:'Operations Agent',room:'Operations Room',x:-2.4,z:0,shirt:0x9bcf9b,hair:0x50372a,accent:0xf1c6a7,status:'Idle',accessory:'badge'},
+   {name:'Raka',role:'Finance & Analysis',room:'Main Office',x:-4.8,z:0,shirt:0xc5adf1,hair:0x332b27,accent:0xf2c59f,status:'Waiting',accessory:'tie'},
+   {name:'AI Manager',role:'Head of Operations',room:'AI Manager Station',x:4.8,z:-2.45,shirt:0x16865b,hair:0x27372e,accent:0xf0c7a7,status:'Idle',accessory:'crown'}
+  ];
+  function createChibi(data){
+   const g=new THREE.Group();g.position.set(data.x,.12,data.z);
+   const mat=(color,roughness=.9)=>new THREE.MeshStandardMaterial({color,roughness});
+   const skin=mat(data.accent),shirt=mat(data.shirt),hair=mat(data.hair),dark=mat(0x29252a),white=mat(0xfff4e8),shoe=mat(0x26352d);
+   const add=(geo,m,x,y,z)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);g.add(o);return o;};
+   // Oversized chibi head and compact body
+   add(new THREE.CapsuleGeometry(.16,.19,3,6),shirt,0,.38,0);
+   add(new THREE.SphereGeometry(.105,7,5),shoe,-.075,.12,.015);
+   add(new THREE.SphereGeometry(.105,7,5),shoe,.075,.12,.015);
+   add(new THREE.SphereGeometry(.245,10,8),skin,0,.79,.015);
+   // Hair cap and side locks
+   add(new THREE.SphereGeometry(.25,9,6,0,Math.PI*2,0,Math.PI*.56),hair,0,.86,-.005);
+   add(new THREE.SphereGeometry(.105,7,5),hair,-.205,.77,.025);
+   add(new THREE.SphereGeometry(.105,7,5),hair,.205,.77,.025);
+   // Face, eyes, tiny smile
+   [-.085,.085].forEach(x=>{add(new THREE.SphereGeometry(.026,6,5),white,x,.805,.226);add(new THREE.SphereGeometry(.013,6,5),dark,x,.805,.249);});
+   const smile=add(new THREE.TorusGeometry(.045,.008,4,8,Math.PI),dark,0,.715,.235);smile.rotation.z=Math.PI;
+   // Hair fringe
+   add(new THREE.BoxGeometry(.24,.055,.075),hair,0,.99,.16);
+   // Arms
+   const armL=add(new THREE.CapsuleGeometry(.045,.14,3,5),skin,-.19,.42,.015);armL.rotation.z=-.48;
+   const armR=add(new THREE.CapsuleGeometry(.045,.14,3,5),skin,.19,.42,.015);armR.rotation.z=.48;
+   // Signature accessory
+   if(data.accessory==='glasses'){[-.085,.085].forEach(x=>{const ring=add(new THREE.TorusGeometry(.052,.009,4,10),mat(0x263e52),x,.805,.251);});}
+   if(data.accessory==='beret'){const cap=add(new THREE.CylinderGeometry(.19,.2,.055,8),mat(0x633c73),0,1.06,0);cap.rotation.z=-.12;}
+   if(data.accessory==='headset'){add(new THREE.TorusGeometry(.25,.025,5,12,Math.PI),mat(0x263e52),0,.86,0).rotation.z=Math.PI;}
+   if(data.accessory==='badge'){add(new THREE.BoxGeometry(.075,.09,.025),mat(0xf5e7b0),.09,.43,.105);}
+   if(data.accessory==='tie'){add(new THREE.ConeGeometry(.035,.14,4),mat(0x7957a6),0,.42,.12);}
+   if(data.accessory==='crown'){add(new THREE.ConeGeometry(.09,.14,5),mat(0xf1ce74),0,1.11,.01);}
+   // Floating status bead
+   const bead=add(new THREE.SphereGeometry(.045,6,5),mat(data.status==='Working'?0xf2c75c:data.status==='Waiting'?0xa78bfa:0x62d99a),.29,1.08,0);
+   g.userData={...data,bead};scene.add(g);agentMeshes.push(g);return g;
+  }
+  agentInfo.forEach(createChibi);
   roomData.forEach((r,i)=>{
    const mat=new THREE.MeshStandardMaterial({color:r[3],roughness:.95});
    const tile=new THREE.Mesh(new THREE.BoxGeometry(2.25,.18,2.15),mat);tile.position.set(r[1],.02,r[2]);tile.userData={name:r[0],index:i};scene.add(tile);clickable.push(tile);
@@ -80,9 +123,9 @@ async function mountOffice3D(){
   let down=false,lastX=0,lastY=0,rot=0.0,tilt=0.0;
   renderer.domElement.addEventListener('pointerdown',e=>{down=true;lastX=e.clientX;lastY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId);});
   renderer.domElement.addEventListener('pointermove',e=>{if(!down)return;rot+=(e.clientX-lastX)*.008;tilt=Math.max(-.25,Math.min(.35,tilt+(e.clientY-lastY)*.004));lastX=e.clientX;lastY=e.clientY;});
-  renderer.domElement.addEventListener('pointerup',e=>{down=false;const rect=renderer.domElement.getBoundingClientRect();const p=new THREE.Vector2(((e.clientX-rect.left)/rect.width)*2-1,-((e.clientY-rect.top)/rect.height)*2+1);const ray=new THREE.Raycaster();ray.setFromCamera(p,camera);const hit=ray.intersectObjects(clickable);if(hit.length){const d=hit[0].object.userData;const info=document.getElementById('roomInfo');if(info)info.innerHTML='<b>'+d.name+'</b><small>Area kantor virtual · pilih ruangan ini untuk melihat fungsi dan tim terkait.</small>';}}); 
+  renderer.domElement.addEventListener('pointerup',e=>{down=false;const rect=renderer.domElement.getBoundingClientRect();const p=new THREE.Vector2(((e.clientX-rect.left)/rect.width)*2-1,-((e.clientY-rect.top)/rect.height)*2+1);const ray=new THREE.Raycaster();ray.setFromCamera(p,camera);const hit=ray.intersectObjects(clickable);const agentHit=ray.intersectObjects(agentMeshes,true);const info=document.getElementById('roomInfo');if(agentHit.length){let obj=agentHit[0].object;while(obj.parent&&!obj.userData.name)obj=obj.parent;const d=obj.userData;if(info)info.innerHTML='<b>'+d.name+' · '+d.role+'</b><small>Lokasi: '+d.room+' · Status demo: '+d.status+'. Karakter chibi masih placeholder prosedural.</small>';}else if(hit.length){const d=hit[0].object.userData;if(info)info.innerHTML='<b>'+d.name+'</b><small>Area kantor virtual · pilih ruangan ini untuk melihat fungsi dan tim terkait.</small>';}}); 
   renderer.domElement.addEventListener('pointercancel',()=>down=false);
-  let frame=0;function animate(){if(!host.isConnected){renderer.dispose();return;}frame=requestAnimationFrame(animate);if(!down){rot+=.0007;}camera.position.set(Math.sin(rot)*18,14+tilt*8,Math.cos(rot)*18);camera.lookAt(0,.1,0);renderer.render(scene,camera);}animate();
+  let frame=0;function animate(){if(!host.isConnected){renderer.dispose();return;}frame=requestAnimationFrame(animate);if(!down){rot+=.0007;}const t=performance.now()*.001;agentMeshes.forEach((g,i)=>{g.position.y=.12+Math.sin(t*1.7+i)*.025;g.rotation.y=Math.sin(t*.7+i)*.06;});camera.position.set(Math.sin(rot)*18,14+tilt*8,Math.cos(rot)*18);camera.lookAt(0,.1,0);renderer.render(scene,camera);}animate();
   if(window.ResizeObserver){new ResizeObserver(resize).observe(host);}else window.addEventListener('resize',resize);
  }catch(err){host.innerHTML='<div style="padding:28px;text-align:center;color:#b7d9c3">3D tidak dapat dimuat pada browser ini. Gunakan mode Lite untuk melihat denah kantor.<br><small>'+String(err).slice(0,130)+'</small></div>';}
 }
