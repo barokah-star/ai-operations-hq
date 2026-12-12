@@ -837,6 +837,105 @@ async function handleMessage(update, env) {
   await telegram(env, "sendMessage", { chat_id: chatId, text: reply });
 }
 
+
+const DASHBOARD_ORIGIN = "https://barokah-star.github.io";
+
+function constantTimeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function hex(bytes) {
+  return [...new Uint8Array(bytes)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function hmacSha256(keyBytes, message) {
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message)));
+}
+
+export async function validateTelegramInitData(initData, env, nowSeconds = Math.floor(Date.now() / 1000)) {
+  if (!initData || !env.BOT_TOKEN || !env.OWNER_USER_ID) return { ok: false, reason: "missing_configuration" };
+  if (initData.length > 8192) return { ok: false, reason: "oversized" };
+  const params = new URLSearchParams(initData);
+  const receivedHash = params.get("hash");
+  const authDate = Number(params.get("auth_date"));
+  const userRaw = params.get("user");
+  if (!receivedHash || !/^[a-f0-9]{64}$/i.test(receivedHash) || !Number.isFinite(authDate) || !userRaw) {
+    return { ok: false, reason: "malformed" };
+  }
+  if (authDate > nowSeconds + 60 || nowSeconds - authDate > 3600) return { ok: false, reason: "expired" };
+  let user;
+  try { user = JSON.parse(userRaw); } catch { return { ok: false, reason: "invalid_user" }; }
+  if (!user?.id || String(user.id) !== String(env.OWNER_USER_ID)) return { ok: false, reason: "not_owner" };
+  params.delete("hash");
+  params.delete("signature");
+  const checkString = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => k + "=" + v).join("\\n");
+  const secretKey = await hmacSha256(new TextEncoder().encode("WebAppData"), env.BOT_TOKEN);
+  const expectedHash = hex(await hmacSha256(secretKey, checkString));
+  if (!constantTimeEqual(expectedHash, receivedHash.toLowerCase())) return { ok: false, reason: "bad_signature" };
+  return { ok: true, user: { id: String(user.id), first_name: String(user.first_name || "Owner") } };
+}
+
+function apiJson(data, status = 200, origin = DASHBOARD_ORIGIN) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": origin, "vary": "Origin" },
+  });
+}
+
+async function handleDashboardApi(request, env, url) {
+  const origin = request.headers.get("Origin") || "";
+  if (origin !== DASHBOARD_ORIGIN) return new Response("Forbidden origin", { status: 403 });
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
+    "access-control-allow-origin": DASHBOARD_ORIGIN,
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "content-type, x-telegram-init-data",
+    "access-control-max-age": "600",
+    "vary": "Origin",
+  }});
+  if (!["GET", "POST"].includes(request.method)) return apiJson({ error: "method_not_allowed" }, 405);
+  const auth = await validateTelegramInitData(request.headers.get("X-Telegram-Init-Data") || "", env);
+  if (!auth.ok) return apiJson({ error: "unauthorized", reason: auth.reason }, 401);
+  if (!env.DB || !env.OWNER_CHAT_ID) return apiJson({ error: "dashboard_not_configured" }, 503);
+
+  if (request.method === "GET" && url.pathname === "/api/session") {
+    return apiJson({ ok: true, owner: auth.user, service: "AI Operations HQ", database: "connected" });
+  }
+  if (request.method === "GET" && url.pathname === "/api/agents") {
+    const rows = await env.DB.prepare("SELECT id, name, role, description, status FROM agents ORDER BY name").all();
+    return apiJson({ agents: rows.results || [] });
+  }
+  if (request.method === "GET" && url.pathname === "/api/tasks") {
+    const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") || 20)));
+    const rows = await env.DB.prepare("SELECT t.id, t.workspace, t.title, t.status, t.priority, t.created_at, t.updated_at, a.name AS agent_name FROM tasks t LEFT JOIN agents a ON a.id=t.assigned_agent_id WHERE t.owner_chat_id=? ORDER BY t.created_at DESC LIMIT ?").bind(String(env.OWNER_CHAT_ID), limit).all();
+    return apiJson({ tasks: rows.results || [] });
+  }
+  if (request.method === "POST" && url.pathname === "/api/tasks") {
+    let body;
+    try { body = await request.json(); } catch { return apiJson({ error: "invalid_json" }, 400); }
+    const instruction = String(body?.instruction || "").trim();
+    const workspace = String(body?.workspace || "HQ").toUpperCase();
+    if (!instruction || instruction.length > 4000) return apiJson({ error: "instruction_required_or_too_long" }, 400);
+    if (!["HQ", "PRB", "NARA"].includes(workspace)) return apiJson({ error: "invalid_workspace" }, 400);
+    const id = crypto.randomUUID();
+    const title = instruction.replace(/\\s+/g, " ").slice(0, 90);
+    await env.DB.prepare("INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id, source) VALUES (?, ?, ?, ?, ?, 'VIRTUAL_OFFICE')").bind(id, workspace, title, instruction, String(env.OWNER_CHAT_ID)).run();
+    await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'TASK_CREATED', 'OWNER', 'Created from AI Virtual Office')").bind(crypto.randomUUID(), id).run();
+    return apiJson({ ok: true, task: { id, workspace, title, status: "CREATED" } }, 201);
+  }
+  const detail = url.pathname.match(/^\\/api\\/tasks\\/([a-f0-9-]{36})$/i);
+  if (request.method === "GET" && detail) {
+    const task = await env.DB.prepare("SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.priority, t.created_at, t.updated_at, a.name AS agent_name FROM tasks t LEFT JOIN agents a ON a.id=t.assigned_agent_id WHERE t.owner_chat_id=? AND t.id=?").bind(String(env.OWNER_CHAT_ID), detail[1]).first();
+    if (!task) return apiJson({ error: "not_found" }, 404);
+    const runs = await env.DB.prepare("SELECT id, status, provider, model, result, error_message, started_at, completed_at FROM task_runs WHERE task_id=? ORDER BY started_at DESC LIMIT 5").bind(task.id).all();
+    return apiJson({ task, runs: runs.results || [] });
+  }
+  return apiJson({ error: "not_found" }, 404);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -846,6 +945,10 @@ export default {
         status: "online",
         database: env.DB ? "connected" : "not_configured"
       }), { headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.startsWith("/api/")) {
+      try { return await handleDashboardApi(request, env, url); }
+      catch (error) { console.error("Dashboard API error:", error); return apiJson({ error: "internal_error" }, 500); }
     }
     if (request.method !== "POST" || url.pathname !== "/telegram") {
       return new Response("Not found", { status: 404 });
