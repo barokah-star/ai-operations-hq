@@ -405,7 +405,468 @@ async function dispatchTask(env, chatId, short) {
 }
 
 
+export function freeProviderConfigurationError(env) {
+  const provider = String(env.AI_PROVIDER || "").toLowerCase();
+  const mode = String(env.AI_API_MODE || "chat_completions").toLowerCase();
+  const rawUrl = String(env.AI_API_URL || "");
+  const allowedHosts = {
+    "gemini-compatible": new Set(["generativelanguage.googleapis.com"]),
+    "groq-compatible": new Set(["api.groq.com"]),
+  };
+  if (!allowedHosts[provider]) {
+    return "COST CONTROLLER: mode gratis hanya mengizinkan provider Gemini atau Groq yang diverifikasi. Provider belum diizinkan; tidak ada API dipanggil.";
+  }
+  if (mode !== "chat_completions") {
+    return "COST CONTROLLER: mode gratis hanya mengizinkan chat_completions. Tidak ada API dipanggil.";
+  }
+  if (!rawUrl) {
+    return "COST CONTROLLER: endpoint HTTPS provider gratis belum dikonfigurasi. Tidak ada API dipanggil.";
+  }
+  let endpoint;
+  try { endpoint = new URL(rawUrl); } catch {
+    return "COST CONTROLLER: URL endpoint provider tidak valid. Tidak ada API dipanggil.";
+  }
+  if (endpoint.protocol !== "https:" || !allowedHosts[provider].has(endpoint.hostname)) {
+    return "COST CONTROLLER: endpoint tidak cocok dengan host resmi provider yang diizinkan untuk mode gratis. Tidak ada API dipanggil.";
+  }
+  return null;
+}
+
 async function callAIProvider(env, task) {
+  const provider = (env.AI_PROVIDER || "unconfigured").toLowerCase();
+  const mode = (env.AI_API_MODE || (provider === "openai" ? "responses" : "chat_completions")).toLowerCase();
+  const model = env.AI_MODEL;
+  const apiUrl = env.AI_API_URL || (provider === "openai"
+    ? "https://api.openai.com/v1/responses"
+    : "");
+  if (!apiUrl) throw new Error("AI_API_URL belum dikonfigurasi untuk provider ini.");
+
+  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Provide a useful deliverable and next steps. You have no external tools in this run.`;
+  const user = `Workspace: ${task.workspace}\nTask: ${task.instruction}`;
+  const body = mode === "responses"
+    ? {
+        model,
+        instructions: system,
+        input: [{ role: "user", content: user }],
+        max_output_tokens: 1200,
+        store: false,
+      }
+    : {
+        model,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        max_tokens: 1200,
+        temperature: 0.2,
+      };
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+  let response;
+  try {
+    response = await fetch(apiUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "authorization": `Bearer ${env.AI_API_KEY}`,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 700);
+    throw new Error(`AI provider HTTP ${response.status}: ${detail}`);
+  }
+  const data = await response.json();
+  const result = mode === "responses"
+    ? (data?.output_text || (data?.output || []).flatMap(item => item.content || []).filter(part => part.type === "output_text").map(part => part.text).join("\n"))
+    : data?.choices?.[0]?.message?.content;
+  if (typeof result !== "string" || !result.trim()) {
+    throw new Error("Provider returned no text result or used an unsupported response format.");
+  }
+  const usage = data.usage || {};
+  return {
+    result,
+    model,
+    provider,
+    inputTokens: usage.input_tokens ?? usage.prompt_tokens ?? null,
+    outputTokens: usage.output_tokens ?? usage.completion_tokens ?? null,
+  };
+}
+
+async function executeTask(env, chatId, short) {
+  if (!env.AI_API_KEY || !env.AI_MODEL) {
+    return "⚙️ Mesin eksekusi siap, tetapi provider AI belum dikonfigurasi. Belum ada API yang dipanggil dan tidak ada biaya API. Kita tetap di mode Rp0 sampai Owner menyetujui upgrade.";
+  }
+
+  const policy = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
+  const executionMode = (env.AI_EXECUTION_MODE || "disabled").toLowerCase();
+  if (executionMode === "paid" && (!policy?.paid_execution_enabled || Number(policy?.monthly_budget_usd || 0) <= 0)) return "COST CONTROLLER: eksekusi diblokir. Persetujuan berbayar belum aktif dan budget masih $0. Tidak ada API dipanggil.";
+  if (executionMode !== "free" && executionMode !== "paid") return "COST CONTROLLER: eksekusi AI masih OFF. Tidak ada API dipanggil.";
+  if (executionMode === "free") {
+    const blocked = freeProviderConfigurationError(env);
+    if (blocked) return blocked;
+  }
+  const matches = await env.DB.prepare(
+    "SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
+  ).bind(String(chatId), `${short}%`).all();
+
+  if (!matches.results?.length) return "Tugas tidak ditemukan. Gunakan /tasks.";
+  if (matches.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas. Gunakan lebih banyak karakter.";
+  const task = matches.results[0];
+  if (!["READY", "REVISION"].includes(task.status) || !task.assigned_agent_id) {
+    return "Tugas belum siap dieksekusi. Jalankan /dispatch <id> terlebih dahulu.";
+  }
+
+  const runId = crypto.randomUUID();
+  const provider = (env.AI_PROVIDER || "unconfigured").toLowerCase();
+  const model = env.AI_MODEL;
+  await env.DB.prepare(
+    "INSERT INTO task_runs (id, task_id, agent_id, status, provider, model) VALUES (?, ?, ?, 'RUNNING', ?, ?)"
+  ).bind(runId, task.id, task.assigned_agent_id, provider, model).run();
+  await env.DB.prepare(
+    "UPDATE tasks SET status = 'IN_PROGRESS', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+  ).bind(task.id).run();
+  await env.DB.prepare(
+    "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_STARTED', ?, ?)"
+  ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; provider=${provider}; model=${model}`).run();
+
+  try {
+    const output = await callAIProvider(env, task);
+    await env.DB.prepare(
+      "UPDATE task_runs SET status = 'SUCCEEDED', result = ?, input_tokens = ?, output_tokens = ?, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+    ).bind(output.result, output.inputTokens, output.outputTokens, runId).run();
+    await env.DB.prepare(
+      "INSERT INTO provider_usage (id, task_id, run_id, workspace, provider, model, input_tokens, output_tokens, estimated_cost_usd, usage_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'RECORDED')"
+    ).bind(crypto.randomUUID(), task.id, runId, task.workspace, output.provider, output.model, output.inputTokens, output.outputTokens).run();
+    await env.DB.prepare(
+      "UPDATE tasks SET status = 'WAITING_INPUT', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+    ).bind(task.id).run();
+    await env.DB.prepare(
+      "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_SUCCEEDED', ?, ?)"
+    ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; provider=${output.provider}; model=${output.model}`).run();
+    return `🟡 Eksekusi tugas ${shortId(task.id)} berhasil oleh ${task.agent_name}, tetapi menunggu pemeriksaan Owner.\nStatus: WAITING_INPUT\nProvider: ${output.provider}\nModel: ${output.model}\n\nHASIL:\n${output.result.slice(0, 3000)}\n\nJalankan /criteria dan /review sebelum tugas dinyatakan selesai.`;
+  } catch (error) {
+    console.error("AI execution failed:", error);
+    const message = String(error?.message || error).slice(0, 900);
+    await env.DB.prepare(
+      "UPDATE task_runs SET status = 'FAILED', error_message = ?, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+    ).bind(message, runId).run();
+    await env.DB.prepare(
+      "UPDATE tasks SET status = 'FAILED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+    ).bind(task.id).run();
+    await env.DB.prepare(
+      "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_FAILED', 'SYSTEM', ?)"
+    ).bind(crypto.randomUUID(), task.id, `run=${runId}; ${message}`).run();
+    return `❌ Eksekusi gagal. Run: ${shortId(runId)}\n${message}\n\nTugas ditandai FAILED.`;
+  }
+}
+
+async function costReport(env) {
+  const x = await env.DB.prepare("SELECT COUNT(*) AS calls, SUM(CASE WHEN estimated_cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced_calls, COALESCE(SUM(input_tokens),0) AS input_tokens, COALESCE(SUM(output_tokens),0) AS output_tokens, COALESCE(SUM(estimated_cost_usd),0) AS cost_usd FROM provider_usage WHERE created_at >= strftime('%Y-%m-01T00:00:00Z','now')").first();
+  const p = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
+  return "AI COST REPORT (bulan berjalan)\nPanggilan: " + (x?.calls || 0) + "\nInput token: " + (x?.input_tokens || 0) + "\nOutput token: " + (x?.output_tokens || 0) + "\nPanggilan belum dihitung tarifnya: " + (x?.unpriced_calls || 0) + "\nBiaya terestimasi: $" + Number(x?.cost_usd || 0).toFixed(4) + " USD\nPaid execution: " + (p?.paid_execution_enabled ? "ENABLED" : "DISABLED") + "\nBudget bulanan: $" + Number(p?.monthly_budget_usd || 0).toFixed(2) + " USD\nCatatan: biaya terestimasi belum mencakup panggilan yang belum memiliki tarif.";
+}
+async function budgetStatus(env) {
+  const p = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
+  return "COST POLICY\nPaid execution: " + (p?.paid_execution_enabled ? "ENABLED" : "DISABLED") + "\nBudget bulanan: $" + Number(p?.monthly_budget_usd || 0).toFixed(2) + " USD\nDefault: OFF dan $0. Perubahan memerlukan persetujuan Owner.";
+}
+async function providerStatus(env) {
+  const provider = env.AI_PROVIDER || "belum dipilih";
+  const model = env.AI_MODEL || "belum dipilih";
+  const mode = env.AI_API_MODE || "otomatis";
+  const configured = Boolean(env.AI_API_KEY && env.AI_MODEL && env.AI_PROVIDER && env.AI_API_URL);
+  return [
+    "🔌 AI PROVIDER STATUS",
+    `Provider: ${provider}`,
+    `Model: ${model}`,
+    `API mode: ${mode}`,
+    `Credentials: ${configured ? "TERKONFIGURASI" : "BELUM TERKONFIGURASI"}`,
+    "Eksekusi tetap OFF secara default. Mode gratis hanya menerima endpoint Gemini/Groq yang diizinkan; mode berbayar memerlukan kebijakan budget dan persetujuan terpisah.",
+  ].join("\n");
+}
+
+async function taskResult(env, chatId, short) {
+  const task = await env.DB.prepare(
+    "SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), `${short}%`).all();
+  if (!task.results?.length) return "Tugas tidak ditemukan.";
+  if (task.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const runs = await env.DB.prepare(
+    "SELECT status, model, result, error_message, started_at FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1"
+  ).bind(task.results[0].id).first();
+  if (!runs) return "Belum ada riwayat eksekusi untuk tugas ini.";
+  return runs.status === "SUCCEEDED"
+    ? `HASIL EKSEKUSI\nStatus: ${runs.status}\nModel: ${runs.model}\n\n${(runs.result || "").slice(0, 3000)}`
+    : `EKSEKUSI: ${runs.status}\n${runs.error_message || "Belum ada hasil."}`;
+}
+
+async function deliverArtifact(env, chatId, input) {
+  const parts = input.trim().split(/\s+/);
+  const short = parts.shift();
+  const payload = parts.join(" ").trim();
+  const separator = payload.indexOf("|");
+  if (!short || separator < 1) return "Format: /deliver <id> <judul | isi>";
+  const title = payload.slice(0, separator).trim();
+  const content = payload.slice(separator + 1).trim();
+  if (!title || !content) return "Judul dan isi artefak wajib diisi.";
+  if (title.length > 160 || content.length > 7000) return "Batas: judul 160 karakter, isi 7.000 karakter.";
+  const rows = await env.DB.prepare(
+    "SELECT id, workspace, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID tugas terlalu pendek dan cocok dengan beberapa tugas.";
+  const task = rows.results[0];
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+  const hash = [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, "0")).join("");
+  const id = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO task_artifacts (id, task_id, title, content, content_sha256, created_by) VALUES (?, ?, ?, ?, ?, 'OWNER')"
+  ).bind(id, task.id, title, content, hash).run();
+  await env.DB.prepare(
+    "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'ARTIFACT_DRAFT_STORED', 'OWNER', ?)"
+  ).bind(crypto.randomUUID(), task.id, "artifact=" + id + "; sha256=" + hash).run();
+  return "📄 Artefak draft tersimpan.\nTugas: " + shortId(task.id) + " (" + task.workspace + ")\nArtefak: " + shortId(id) + "\nJudul: " + title + "\nStatus: DRAFT\nSHA-256: " + hash + "\n\nArtefak belum disetujui atau dinyatakan selesai. Gunakan /artifacts " + shortId(task.id) + " untuk melihat daftar.";
+}
+
+async function listArtifacts(env, chatId, short) {
+  const rows = await env.DB.prepare(
+    "SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID tugas terlalu pendek dan cocok dengan beberapa tugas.";
+  const taskId = rows.results[0].id;
+  const artifacts = await env.DB.prepare(
+    "SELECT id, title, status, created_at, content_sha256 FROM task_artifacts WHERE task_id = ? ORDER BY created_at DESC LIMIT 10"
+  ).bind(taskId).all();
+  if (!artifacts.results?.length) return "Belum ada artefak untuk tugas " + shortId(taskId) + ".";
+  return "📚 ARTEFAK TUGAS " + shortId(taskId) + "\n\n" + artifacts.results.map(a =>
+    shortId(a.id) + " · " + a.status + "\n" + a.title + "\nSHA-256: " + a.content_sha256.slice(0, 16) + "…"
+  ).join("\n\n");
+}
+
+async function getArtifact(env, chatId, input) {
+  const parts = input.trim().split(/\s+/);
+  const taskShort = parts.shift();
+  const artifactShort = parts.shift();
+  if (!taskShort || !artifactShort) return "Format: /artifactget <id_tugas> <id_artefak>";
+  const tasks = await env.DB.prepare(
+    "SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), taskShort + "%").all();
+  if (!tasks.results?.length) return "Tugas tidak ditemukan.";
+  if (tasks.results.length > 1) return "ID tugas terlalu pendek dan cocok dengan beberapa tugas.";
+  const rows = await env.DB.prepare(
+    "SELECT id, title, content, status, content_sha256 FROM task_artifacts WHERE task_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(tasks.results[0].id, artifactShort + "%").all();
+  if (!rows.results?.length) return "Artefak tidak ditemukan pada tugas tersebut.";
+  if (rows.results.length > 1) return "ID artefak terlalu pendek dan cocok dengan beberapa artefak.";
+  const a = rows.results[0];
+  return "📄 " + a.title + "\nStatus: " + a.status + "\nSHA-256: " + a.content_sha256 + "\n\n" + a.content.slice(0, 3500);
+}
+
+async function handleMessage(update, env) {
+  const message = update.message;
+  if (!message?.chat?.id) return;
+  const chatId = message.chat.id;
+  const text = textOf(update).trim();
+  if (!text) return;
+
+  if (env.OWNER_CHAT_ID && String(chatId) !== String(env.OWNER_CHAT_ID)) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "⛔ Bot ini hanya untuk Owner." });
+    return;
+  }
+
+  const command = text.split(/\s+/)[0].split("@")[0].toLowerCase();
+  const args = text.slice(text.split(/\s+/)[0].length).trim();
+  let reply;
+
+  try {
+    switch (command) {
+      case "/start":
+      case "/help":
+        reply = "HQ online. Telegram terhubung ke AI Operations HQ.\n\n" + helpText();
+        break;
+      case "/status":
+        reply = "🟢 AI Operations HQ\n\nTelegram Gateway: ONLINE\nBackend: ONLINE\nDatabase D1: TERHUBUNG\nTask Manager: AKTIF\nAI execution: BELUM AKTIF\nQuality Control: BASELINE AKTIF (review owner diperlukan)";
+        break;
+      case "/task":
+        if (!args) {
+          reply = "Format: /task <instruksi>";
+          break;
+        }
+        {
+          const id = await createTask(env, chatId, "HQ", args);
+          reply = `✅ Tugas berhasil disimpan.\nID: ${id}\nWorkspace: HQ\nStatus: CREATED\n\nGunakan /tasks untuk melihat daftar tugas.`;
+        }
+        break;
+      case "/prb":
+      case "/nara":
+        if (!args) {
+          reply = `Format: ${command} <instruksi>`;
+          break;
+        }
+        {
+          const workspace = command === "/prb" ? "PRB" : "NARA";
+          const id = await createTask(env, chatId, workspace, args);
+          reply = `✅ Tugas berhasil disimpan.\nID: ${id}\nWorkspace: ${workspace}\nStatus: CREATED`;
+        }
+        break;
+      case "/criteria":
+        reply = args ? await setTaskCriteria(env, chatId, args) : "Format: /criteria <id> <kriteria1 | kriteria2>";
+        break;
+      case "/review":
+        reply = args ? await reviewTask(env, chatId, args.split(/\s+/)[0]) : "Format: /review <id>";
+        break;
+      case "/approve":
+        reply = args ? await approveTask(env, chatId, args.split(/\s+/)[0]) : "Format: /approve <id>";
+        break;
+      case "/reject":
+        reply = args ? await rejectTask(env, chatId, args) : "Format: /reject <id> <alasan revisi>";
+        break;
+      case "/diagnose":
+        reply = args ? await diagnoseTask(env, chatId, args.split(/\s+/)[0]) : "Format: /diagnose <id>";
+        break;
+      case "/repairplan":
+        reply = args ? await createRepairPlan(env, chatId, args) : "Format: /repairplan <id> <diagnosis | tindakan>";
+        break;
+      case "/repairlog":
+        reply = args ? await repairLog(env, chatId, args.split(/\s+/)[0]) : "Format: /repairlog <id>";
+        break;
+      case "/verify":
+        reply = args ? await verifyTask(env, chatId, args.split(/\s+/)[0]) : "Format: /verify <id>";
+        break;
+      case "/verifylog":
+        reply = args ? await verificationLog(env, chatId, args.split(/\s+/)[0]) : "Format: /verifylog <id>";
+        break;
+      case "/tasks":
+        reply = await listTasks(env, chatId);
+        break;
+      case "/agents":
+        reply = await listAgents(env);
+        break;
+      case "/dispatch":
+        reply = args ? await dispatchTask(env, chatId, args.split(/\s+/)[0]) : "Format: /dispatch <id>";
+        break;
+      case "/execute":
+        reply = args ? await executeTask(env, chatId, args.split(/\s+/)[0]) : "Format: /execute <id>";
+        break;
+      case "/provider":
+        reply = await providerStatus(env);
+        break;
+      case "/providers":
+        reply = providerCatalogText();
+        break;
+      case "/cost":
+        reply = await costReport(env);
+        break;
+      case "/budget":
+        reply = await budgetStatus(env);
+        break;
+      case "/taskresult":
+        reply = args ? await taskResult(env, chatId, args.split(/\s+/)[0]) : "Format: /taskresult <id>";
+        break;
+      case "/deliver":
+        reply = args ? await deliverArtifact(env, chatId, args) : "Format: /deliver <id> <judul | isi>";
+        break;
+      case "/artifacts":
+        reply = args ? await listArtifacts(env, chatId, args.split(/\s+/)[0]) : "Format: /artifacts <id>";
+        break;
+      case "/artifactget":
+        reply = args ? await getArtifact(env, chatId, args) : "Format: /artifactget <id_tugas> <id_artefak>";
+        break;
+      case "/ghstatus":
+        reply = await githubDraftStatus(env);
+        break;
+      case "/ghdraft": {
+        const parts = args.trim().split(/\s+/);
+        const short = parts.shift();
+        const fields = parts.join(" ").split("|");
+        if (!short || fields.length < 3) {
+          reply = "Format: /ghdraft <id> <path | judul | isi>";
+          break;
+        }
+        const path = fields.shift().trim();
+        const title = fields.shift().trim();
+        const content = fields.join("|").trim();
+        const rows = await env.DB.prepare("SELECT id, workspace FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+        if (!rows.results?.length) {
+          reply = "Tugas tidak ditemukan.";
+          break;
+        }
+        if (rows.results.length > 1) {
+          reply = "ID tugas terlalu pendek dan cocok dengan beberapa tugas.";
+          break;
+        }
+        if (!env.GITHUB_TOKEN) {
+          reply = "GitHub Draft Writer belum aktif: GITHUB_TOKEN belum dikonfigurasi. Tidak ada perubahan ke GitHub.";
+          break;
+        }
+        const task = rows.results[0];
+        const result = await createGithubDraft(env, task, path, title, content);
+        await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'GITHUB_DRAFT_PR_CREATED', 'SYSTEM', ?)").bind(crypto.randomUUID(), task.id, JSON.stringify(result)).run();
+        reply = "DRAFT PULL REQUEST DIBUAT\nTask: " + task.id.slice(0, 8) + "\nBranch: " + result.branch + "\nFile: " + result.path + "\nPR: " + result.url + "\n\nBelum di-merge atau di-deploy. Owner harus review manual.";
+        break;
+      }
+      case "/taskinfo":
+        reply = args ? await taskInfo(env, chatId, args.split(/\s+/)[0]) : "Format: /taskinfo <id>";
+        break;
+      case "/cancel":
+        reply = args ? await cancelTask(env, chatId, args.split(/\s+/)[0]) : "Format: /cancel <id>";
+        break;
+      case "/report":
+        {
+          const result = await env.DB.prepare(
+            "SELECT status, COUNT(*) AS total FROM tasks WHERE owner_chat_id = ? GROUP BY status"
+          ).bind(String(chatId)).all();
+          const lines = result.results?.map(x => `${x.status}: ${x.total}`) || [];
+          reply = "📊 HQ REPORT\n\n" + (lines.length ? lines.join("\n") : "Belum ada tugas.") + "\n\nAI Agents: belum aktif";
+        }
+        break;
+      default:
+        reply = "Perintah tidak dikenal. Gunakan /help.";
+    }
+  } catch (error) {
+    console.error("Task command failed:", error);
+    reply = "⚠️ Perintah gagal diproses. Data tidak dikonfirmasi tersimpan. Coba lagi atau hubungi Owner.";
+  }
+
+  await telegram(env, "sendMessage", { chat_id: chatId, text: reply });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/") {
+      return new Response(JSON.stringify({
+        service: "AI Operations HQ Telegram Gateway",
+        status: "online",
+        database: env.DB ? "connected" : "not_configured"
+      }), { headers: { "content-type": "application/json" } });
+    }
+    if (request.method !== "POST" || url.pathname !== "/telegram") {
+      return new Response("Not found", { status: 404 });
+    }
+
+    const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
+    if (!env.WEBHOOK_SECRET || secret !== env.WEBHOOK_SECRET) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+
+    try {
+      const update = await request.json();
+      await handleMessage(update, env);
+      return new Response("OK");
+    } catch (error) {
+      console.error("Webhook error:", error);
+      return new Response("Internal error", { status: 500 });
+    }
+  },
+};
+
   const provider = (env.AI_PROVIDER || "openai").toLowerCase();
   const mode = (env.AI_API_MODE || (provider === "openai" ? "responses" : "chat_completions")).toLowerCase();
   const model = env.AI_MODEL;
