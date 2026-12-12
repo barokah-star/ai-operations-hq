@@ -109,3 +109,26 @@ test("provider status does not silently default to a paid provider", async () =>
   assert.match(fn, /env\.AI_PROVIDER \|\| "belum dipilih"/);
   assert.match(fn, /env\.AI_PROVIDER && env\.AI_API_URL/);
 });
+
+test("Telegram Mini App authentication verifies HMAC, freshness, and Owner identity", async () => {
+  const { validateTelegramInitData } = await import("../src/index.js");
+  const token = "123456:test-bot-token";
+  const ownerId = "987654321";
+  const now = 1797073200;
+  async function sign(fields) {
+    const params = new URLSearchParams(fields);
+    const check = [...params.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>k+"="+v).join("\\n");
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("WebAppData"), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
+    const secret = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(token));
+    const hkey = await crypto.subtle.importKey("raw", secret, {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
+    const digest = await crypto.subtle.sign("HMAC", hkey, new TextEncoder().encode(check));
+    params.set("hash", [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,"0")).join(""));
+    return params.toString();
+  }
+  const fields = { auth_date: String(now), user: JSON.stringify({id:Number(ownerId),first_name:"Owner"}) };
+  const valid = await sign(fields);
+  assert.equal((await validateTelegramInitData(valid,{BOT_TOKEN:token,OWNER_USER_ID:ownerId},now)).ok,true);
+  assert.equal((await validateTelegramInitData(valid,{BOT_TOKEN:token,OWNER_USER_ID:"111"},now)).reason,"not_owner");
+  assert.equal((await validateTelegramInitData(valid,{BOT_TOKEN:token,OWNER_USER_ID:ownerId},now+3601)).reason,"expired");
+  assert.equal((await validateTelegramInitData(valid+"&query_id=altered",{BOT_TOKEN:token,OWNER_USER_ID:ownerId},now)).reason,"bad_signature");
+});
