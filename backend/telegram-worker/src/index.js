@@ -336,9 +336,9 @@ async function verifyTask(env, chatId, short) {
     }
   }
   const id = crypto.randomUUID();
-  await env.DB.prepare("INSERT INTO task_verifications (id, task_id, repair_attempt_id, run_id, outcome, verification_method, evidence) VALUES (?, ?, ?, ?, ?, 'DETERMINISTIC_EVIDENCE_CHECK', ?)").bind(id, taskId, attempt?.id || null, runId, outcome, evidence.join("\\n")).run();
+  await env.DB.prepare("INSERT INTO task_verifications (id, task_id, repair_attempt_id, run_id, outcome, verification_method, evidence) VALUES (?, ?, ?, ?, ?, 'DETERMINISTIC_EVIDENCE_CHECK', ?)").bind(id, taskId, attempt?.id || null, runId, outcome, evidence.join("\n")).run();
   await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'VERIFICATION_RECORDED', 'SYSTEM', ?)").bind(crypto.randomUUID(), taskId, "verification=" + id + "; outcome=" + outcome).run();
-  return "🔬 VERIFICATION " + shortId(taskId) + "\\nOutcome: " + outcome + "\\nMetode: pemeriksaan bukti deterministik\\n\\n" + evidence.map(x => "• " + x).join("\\n") + (outcome === "NEEDS_OWNER_REVIEW" ? "\\n\\nBelum PASS. Owner harus menilai hasil terhadap kriteria penerimaan." : "");
+  return "🔬 VERIFICATION " + shortId(taskId) + "\\nOutcome: " + outcome + "\\nMetode: pemeriksaan bukti deterministik\\n\\n" + evidence.map(x => "• " + x).join("\n") + (outcome === "NEEDS_OWNER_REVIEW" ? "\\n\\nBelum PASS. Owner harus menilai hasil terhadap kriteria penerimaan." : "");
 }
 
 async function verificationLog(env, chatId, short) {
@@ -872,7 +872,7 @@ export async function validateTelegramInitData(initData, env, nowSeconds = Math.
   if (!user?.id || String(user.id) !== String(env.OWNER_USER_ID)) return { ok: false, reason: "not_owner" };
   params.delete("hash");
   params.delete("signature");
-  const checkString = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => k + "=" + v).join("\\n");
+  const checkString = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => k + "=" + v).join("\n");
   const secretKey = await hmacSha256(new TextEncoder().encode("WebAppData"), env.BOT_TOKEN);
   const expectedHash = hex(await hmacSha256(secretKey, checkString));
   if (!constantTimeEqual(expectedHash, receivedHash.toLowerCase())) return { ok: false, reason: "bad_signature" };
@@ -921,12 +921,12 @@ async function handleDashboardApi(request, env, url) {
     if (!instruction || instruction.length > 4000) return apiJson({ error: "instruction_required_or_too_long" }, 400);
     if (!["HQ", "PRB", "NARA"].includes(workspace)) return apiJson({ error: "invalid_workspace" }, 400);
     const id = crypto.randomUUID();
-    const title = instruction.replace(/\\s+/g, " ").slice(0, 90);
+    const title = instruction.replace(/\s+/g, " ").slice(0, 90);
     await env.DB.prepare("INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id, source) VALUES (?, ?, ?, ?, ?, 'VIRTUAL_OFFICE')").bind(id, workspace, title, instruction, String(env.OWNER_CHAT_ID)).run();
     await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'TASK_CREATED', 'OWNER', 'Created from AI Virtual Office')").bind(crypto.randomUUID(), id).run();
     return apiJson({ ok: true, task: { id, workspace, title, status: "CREATED" } }, 201);
   }
-  const detail = url.pathname.match(/^\\/api\\/tasks\\/([a-f0-9-]{36})$/i);
+  const detail = url.pathname.match(/^\/api\/tasks\/([a-f0-9-]{36})$/i);
   if (request.method === "GET" && detail) {
     const task = await env.DB.prepare("SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.priority, t.created_at, t.updated_at, a.name AS agent_name FROM tasks t LEFT JOIN agents a ON a.id=t.assigned_agent_id WHERE t.owner_chat_id=? AND t.id=?").bind(String(env.OWNER_CHAT_ID), detail[1]).first();
     if (!task) return apiJson({ error: "not_found" }, 404);
