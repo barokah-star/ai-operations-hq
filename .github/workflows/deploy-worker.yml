@@ -19,6 +19,7 @@ jobs:
       TELEGRAM_CONFIGURED: ${{ secrets.BOT_TOKEN != '' && secrets.WEBHOOK_SECRET != '' }}
       AI_CONFIGURED: ${{ secrets.AI_API_KEY != '' && secrets.AI_MODEL != '' }}
       GITHUB_CONFIGURED: ${{ secrets.GITHUB_TOKEN != '' }}
+      OWNER_ID_CONFIGURED: ${{ secrets.OWNER_USER_ID != '' }}
     defaults:
       run:
         working-directory: backend/telegram-worker
@@ -61,7 +62,7 @@ jobs:
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
 
       - name: Configure dashboard Owner identity
-        if: secrets.OWNER_USER_ID != ''
+        if: env.OWNER_ID_CONFIGURED == 'true'
         run: printf '%s' "$OWNER_USER_ID" | npx wrangler secret put OWNER_USER_ID
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
