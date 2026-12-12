@@ -1,69 +1,86 @@
-# AI Virtual Office — Free-First Production Plan v1.0
+# AI Virtual Office — Free-First Production Plan v2.0
 
 ## Operating principle
 
-The Samsung Galaxy Note20 is the Owner Command Center only. It is used to open the Telegram Mini App, issue instructions, review work, and approve actions. It is not the primary 3D modeling, rendering, or AI compute machine.
+Build function before visual polish. The office is an operating interface for PRB AI Company × Nara Quiet Studio; its 3D appearance is optional and must not block useful operations.
 
-All production work should use free/open-source software and free service quotas first. No paid API, cloud instance, storage tier, domain, or subscription may be activated without explicit Owner approval.
+The Samsung Galaxy Note20 is the Owner Command Center only. It opens the Telegram Mini App, issues instructions, reviews results, and approves sensitive actions. Do not assume it can run desktop Blender or heavy AI workloads.
 
-## Workstation roles
+Use free/open-source software and free quotas first. No paid API, cloud instance, storage tier, domain, or subscription may be activated without explicit Owner approval. Never silently fall back to a paid model or service.
+
+## Updated priority
+
+1. Owner command and notification flow through Telegram.
+2. Mobile-first Mini App with real task list, task details, statuses, and reports.
+3. Secure backend and Owner authentication/authorization.
+4. Task orchestration: intake, classification, assignment, queue, retry/error state, and audit history.
+5. Agent registry: each agent has a defined role, instructions, allowed actions, and output format.
+6. Approval gates for external, destructive, financial, publishing, or otherwise consequential actions.
+7. Usage/cost guardrails, logs, and operational monitoring.
+8. Only after the above work reliably: optional isometric 3D office, room assets, character rigging, and animation.
+
+## Device and service roles
 
 | Component | Role | Cost rule |
 |---|---|---|
-| Samsung Galaxy Note20 | Owner control interface | No compute-heavy workloads |
+| Samsung Galaxy Note20 | Owner control interface | Mobile UI, Telegram, review and approvals; no heavy compute |
+| Telegram Bot API | Commands and notifications | Free API use; bot token kept server-side |
+| Telegram Mini App | Mobile-first control panel | Static web app; validate Telegram init data server-side |
 | GitHub repository | Source control, docs, version history | Free tier first |
-| GitHub Pages | Static Mini App hosting | Free tier first |
-| Blender | Modeling, rigging, animation, GLB export | Free / open source |
-| Three.js | Interactive 3D runtime | Free / open source |
-| Telegram Bot API | Owner command and notification channel | Free API use |
-| Supabase | Optional early database/auth | Free tier only; monitor quotas |
-| Cloud storage | Store approved model assets | Use repository for small assets first; evaluate free quota before moving |
-| AI model access | Optional text/reasoning assistance | Free access only until Owner approves a paid budget |
+| GitHub Pages | Static Mini App hosting where suitable | Free tier first; no secrets in frontend |
+| FastAPI | Backend API and orchestration | Open-source; host only on approved free infrastructure |
+| Supabase | Optional database/auth/realtime | Free tier only; monitor quotas and secure RLS |
+| n8n | Optional workflow automation | Prefer self-host/free options; no paid hosted plan without approval |
+| AI model access | Optional reasoning/generation | Free access only until Owner approves paid budget |
+| Three.js | Optional 3D runtime | Free/open-source; not a blocker for operations |
+| Blender / mobile 3D tools | Optional asset production | Defer desktop Blender; use phone-compatible tools only if useful |
 
-## Production workflow
+## Functional-first milestones
 
-1. Use the approved reference image and Visual Asset Bible as the art direction.
-2. Create a low-cost blockout in Blender to verify the ten-room layout and camera framing.
-3. Produce the AI Manager Hub as the first finished vertical slice.
-4. Create one final-quality AI Manager character with rig and animation clips.
-5. Export optimized GLB files and preview them independently before app integration.
-6. Add assets to the repository only after size and license checks.
-7. Load assets lazily in Three.js; preserve the current Lite fallback.
-8. Test the scene in a desktop browser and on the Note20 for control, loading, readability, and stability.
-9. Only after the vertical slice passes review, repeat the asset process for the remaining rooms and characters.
+### M0 — Product rules and safe operating boundaries
+- Define Owner, agent, task, approval, status, and report concepts.
+- Define actions that always require Owner approval.
+- Keep demo/sample data clearly labelled; never present it as live execution.
 
-## Asset and repository rules
+### M1 — Owner control surface
+- Telegram bot receives Owner commands and sends notifications.
+- Mini App opens from Telegram and works on the Note20 portrait viewport.
+- Owner can view tasks, open task details, and inspect status.
+- Authentication and authorization are validated server-side before real actions.
 
-- Use GLB/glTF 2.0 for runtime models.
-- Keep source Blender files (.blend) alongside exported GLB for editable ownership.
-- Use shared materials, mesh instancing, baked lighting, and appropriately sized textures.
-- Do not commit large unoptimized source textures or duplicate exports.
-- Record each asset's author/source, license, dimensions, triangle count, texture sizes, and version.
-- Prefer CC0 or clearly permissive assets. Check each license individually; "free download" does not automatically mean free commercial use or redistribution.
-- Do not use a generated still image as a substitute for an interactive 3D asset.
-- Keep the old placeholder scene available until the new scene is reviewed and approved.
+### M2 — Task management
+- Create, classify, assign, pause, cancel, and complete tasks.
+- Track queued, assigned, running, waiting_approval, completed, failed, and cancelled states.
+- Record timestamps, assignee, inputs, outputs, errors, and retry history.
+- Provide a clear manual retry path; avoid infinite retry loops.
 
-## Free-tier and cost guardrails
+### M3 — Agent operations
+- Store agent profiles, roles, instructions, allowed tools, and output contracts.
+- Start with deterministic/mock agents to test orchestration without paid model calls.
+- Add real model providers only when a free quota is confirmed and Owner approves the integration.
+- No automatic paid fallback.
 
-- Do not enter payment details or enable paid billing as part of setup without Owner approval.
-- Do not configure automatic fallback to a paid AI model.
-- Add usage limits and a manual approval gate before any paid provider call.
-- Monitor free-tier storage, bandwidth, database, and function quotas.
-- If a free quota is exhausted, pause that feature or use a local/open-source alternative; do not silently upgrade.
-- Avoid always-on GPU cloud compute. Use local/offline modeling where possible and only consider temporary free compute if a legitimate free quota is available.
+### M4 — Approval, reporting, and observability
+- Approval requests show action, reason, expected effect, and relevant payload.
+- Owner can approve or reject; record who decided and when.
+- Show activity log, task results, failures, quota usage, and cost estimate.
+- Keep secrets out of the Mini App and GitHub Pages frontend.
 
-## First milestone: AI Manager Hub
+### M5 — Optional visual office
+- Add the isometric 3D scene only after the core task flow works end-to-end.
+- Keep Lite/Dashboard mode as the reliable default on the Note20.
+- Treat room models and animated characters as progressive enhancement, not prerequisites.
 
-Deliver:
-- One polished room shell with glass partitions and warm materials.
-- Curved command desk, chair, monitors, status wall, plants, and room sign.
-- One rigged AI Manager chibi character.
-- At minimum: idle, sit_work, type, think, talk, walk, approve clips.
-- Optimized GLB assets and editable Blender source.
-- Standalone preview and successful Three.js load.
-- Mobile review on Note20.
-- Owner approval before replacing the current placeholder scene.
+## Definition of functional done
 
-## Definition of done
+The first useful release is complete when the Owner can use the Note20 to submit a task, see it safely recorded, assign it to a defined agent, follow its status, receive a result or failure report, and approve/reject gated actions. All displayed data must be real or explicitly labelled demo. The system must remain usable without a 3D scene and without paid services.
 
-The vertical slice is complete only when the Owner can inspect the room on the Note20, select the AI Manager, see the room and character detail panels, and confirm the scene matches the approved reference at phone size without unacceptable loading delay or instability.
+## Cost and safety guardrails
+
+- Do not enter payment details or enable paid billing without explicit Owner approval.
+- Do not configure automatic fallback to paid AI models.
+- Enforce manual approval before external, destructive, financial, publishing, or other consequential actions.
+- Apply rate limits, input validation, authorization checks, and audit logging.
+- Monitor free-tier database, bandwidth, function, and storage quotas.
+- If a free quota is exhausted, pause the affected feature or use a viable free alternative; do not silently upgrade.
+- Prefer small, testable vertical slices over broad unverified implementations.
