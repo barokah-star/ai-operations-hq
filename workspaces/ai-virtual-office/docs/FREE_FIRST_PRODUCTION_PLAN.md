@@ -57,7 +57,7 @@ Use free/open-source software and free quotas first. No paid API, cloud instance
 ### M3 — Agent operations
 - Store agent profiles, roles, instructions, allowed tools, and output contracts.
 - Start with deterministic/mock agents to test orchestration without paid model calls.
-- Add real model providers only when a free quota is confirmed and Owner approves the integration.
+- Add real model providers using ongoing free tiers only, after verifying the provider's current quota, terms, and data handling. The Owner has approved free-tier API usage in principle; this is not approval for paid billing.
 - No automatic paid fallback.
 
 ### M4 — Approval, reporting, and observability
@@ -84,3 +84,25 @@ The first useful release is complete when the Owner can use the Note20 to submit
 - Monitor free-tier database, bandwidth, function, and storage quotas.
 - If a free quota is exhausted, pause the affected feature or use a viable free alternative; do not silently upgrade.
 - Prefer small, testable vertical slices over broad unverified implementations.
+
+
+## Free AI API policy — Owner clarification (2026-12-12)
+
+The Owner explicitly prefers using real AI APIs when a provider offers a free tier. Do not restrict the product to mock agents merely to avoid all APIs. Mock agents are for deterministic testing; real free-tier models should be integrated after their terms and limits are checked.
+
+Initial providers to evaluate:
+- Google Gemini API free tier.
+- Groq Free plan.
+- OpenRouter models explicitly marked `:free`.
+
+Provider choice is not permanent. Verify current availability, per-model rate limits, daily/token quotas, account eligibility, regional restrictions, and data-use terms immediately before integration. Free does not mean unlimited, guaranteed uptime, or suitable for sensitive data.
+
+Implementation requirements:
+- Maintain a provider/model allowlist containing only verified free-tier model IDs.
+- Add hard quota/rate-limit guards and usage logging.
+- Never send a request to a paid model ID.
+- Disable paid billing and paid fallback paths; do not ask for or store payment details.
+- On quota exhaustion, pause or queue the task, use another verified free model if configured, or return a clear limit-reached status.
+- Do not route sensitive PRB/customer/personal data to a provider until its data-use and retention terms are reviewed.
+- Re-check provider terms and free quotas periodically because they can change.
+- Keep a provider adapter layer so a free provider can be replaced without rewriting task orchestration.
