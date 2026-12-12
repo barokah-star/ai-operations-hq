@@ -1,68 +1,59 @@
 # AI Virtual Office — MVP Delivery Checklist
 
 Updated: 2026-12-12
-Priority: usable operations before visual polish.
+Priority: connect and verify the existing system, not rebuild it.
 
-## Product constraint
-Deliver a usable first version for the Owner using a Samsung Galaxy Note20 and Telegram. Use GitHub Pages for the mobile web UI where practical. Use only genuinely free tiers and open-source tools during the bootstrap phase. No paid API, cloud, hosting, storage, subscription, or automatic paid fallback. The Owner may reconsider paid capacity only after the business generates enough income and explicitly approves it.
+## Single source of truth
 
-## Definition of "first usable"
-The first release is usable only when the Owner can:
-1. Open the mobile dashboard.
-2. Create a task and see its status persist in the backend.
-3. Assign a task to an agent role.
-4. Receive a clear status/report for the task.
-5. Approve or reject actions that require Owner approval.
-6. See failures and quota exhaustion honestly, without fake success.
-7. Send a task from Telegram and receive a task ID/status response.
+- Backend: existing Cloudflare Worker in `backend/telegram-worker/`.
+- Database: existing Cloudflare D1 migrations.
+- Command interface: existing Telegram HQ Bot.
+- Dashboard: `workspaces/ai-virtual-office/`, currently a demo frontend awaiting API integration.
+- Deployment: existing `.github/workflows/deploy-worker.yml`.
 
 ## Delivery sequence
-### P0 — Stabilize the backend
-- Review the existing FastAPI + SQLite scaffold.
-- Add automated tests for authentication, task creation, assignment, valid/invalid status transitions, approval and rejection.
-- Fix lifecycle edge cases before wiring the UI.
-- Keep secrets in environment variables; never commit real tokens.
 
-### P1 — Connect the mobile dashboard
-- Replace hardcoded sample task/agent data with backend requests.
-- Add loading, empty, error, and offline states.
-- Configure Owner authentication safely. Do not put a long-lived Owner API token in public frontend JavaScript.
-- Keep demo mode visibly separate from connected mode.
+### P0 — Verify existing deployment
+- Check Worker health endpoint and Telegram `/status`.
+- Check latest GitHub Actions deployment and test results.
+- Verify D1 migrations are applied.
+- Run existing `npm test` safety/integrity suite.
+- Do not recreate the bot, Worker, database, or task manager.
 
-### P2 — Add real free-tier AI execution
-- Build a provider adapter and allowlist of verified free model IDs.
-- Evaluate Gemini API, Groq, and OpenRouter free models against current terms, rate limits, regional availability, and data policies.
-- Use a simple first task: summarize/research a non-sensitive topic and return a structured report.
-- Add quota guards, usage logs, timeout handling, and retry limits.
-- Never call a paid model. On quota exhaustion, pause or queue and report the limit.
+### P1 — Add dashboard API to existing Worker
+- Add authenticated read routes for tasks, agents, reports, provider status, and task details/results.
+- Add narrowly scoped mutation routes for task creation and allowed task actions.
+- Reuse existing Worker functions and D1 schema.
+- Validate Telegram Mini App init data or another secure Owner session server-side.
+- Never expose bot token, webhook secret, Owner identifiers, AI API key, or GitHub token to frontend JavaScript.
+- Do not call `POST /telegram` from the browser.
 
-### P3 — Telegram command interface
-- Add Telegram bot webhook or another supported update mechanism on a free hosting option.
-- Validate Telegram webhook secret and Mini App init data server-side where applicable.
-- Support a small command set first: /start, /help, /newtask, /status.
-- Do not expose backend secrets in Telegram messages or browser code.
+### P2 — Connect the mobile dashboard
+- Replace hardcoded demo data with API requests.
+- Add loading, empty, error, offline, and disconnected states.
+- Clearly label demo mode when backend is not connected.
+- Test on Note20 portrait viewport.
+
+### P3 — Enable one verified free AI model
+- Verify provider's exact free model ID, quotas, regional access, and data-use terms.
+- Configure server-side credentials only.
+- Enforce model allowlist, usage caps, timeouts, and bounded output.
+- On quota exhaustion, pause/queue and report. Never call a paid model.
 
 ### P4 — End-to-end acceptance
-- Owner submits task from Telegram.
-- Backend persists it and assigns a task ID.
-- Agent runner uses an allowlisted free model.
-- Result and events are stored.
-- Owner sees report and can approve/reject gated actions.
-- Quota/network/provider errors are visible and do not masquerade as success.
+- Submit from Telegram and dashboard.
+- Confirm both interfaces see the same D1 task record.
+- Dispatch and execute through existing Worker.
+- Confirm result, event history, QC and approval behavior.
+- Confirm quota/network errors do not masquerade as success.
 
-## Explicitly deferred
-- 3D office, Blender assets, character rigging/animation, room decoration.
-- Multi-agent autonomy and complex workflow graphs.
-- Paid hosting, paid API, paid model fallback, paid storage.
-- Production deployment until security, persistence, and recovery are verified.
+## Removed / deferred scope
 
-## Current known state
-- GitHub Pages frontend exists but still uses demo/sample data.
-- FastAPI + SQLite backend scaffold exists in backend/.
-- Telegram bot/webhook and Mini App authentication are not implemented.
-- AI provider adapter and real model execution are not implemented.
-- Automated backend tests and deployment are not yet verified.
-- Therefore the product is not yet an operational AI office.
+- Retired separate FastAPI + SQLite scaffold because it was not connected to the existing deployment.
+- Defer 3D office, Blender assets, character rigging/animation, and room decoration.
+- Do not add a second task manager, agent registry, approval ledger, or database.
+- No paid hosting, API, storage, subscription, or paid fallback.
 
 ## Working rule
-Work on one deliverable at a time. After each change, report the exact file/commit, what is actually working, what is not tested, and the next concrete milestone. Do not claim completion based on documentation or code scaffolding alone.
+
+For every change, report exact file/commit, what actually works, what was tested, what remains unverified, and the next concrete milestone. Never claim completion based on documentation or scaffolding alone.
