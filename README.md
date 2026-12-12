@@ -1,116 +1,43 @@
-AI OPERATIONS HQ
+# AI Operations HQ
 
-Central AI Infrastructure for PRB AI Company & Nara Quiet Studio
+Shared operational infrastructure for PRB AI Company × Nara Quiet Studio.
 
----
+## Product architecture
 
-🎯 MISSION
+- **AI Operations HQ** is the existing backend and operations layer.
+- **Telegram HQ Bot** is the existing Owner command and notification channel.
+- **AI Virtual Office** is the mobile-first Owner dashboard being connected to the existing backend.
+- **Cloudflare Worker + D1** are the backend and operational database of record.
+- **Samsung Galaxy Note20** is the Owner control device, not a compute server.
 
-Build a modular, scalable, AI-powered operational infrastructure supporting two independent AI companies through shared technology.
+## Existing system
 
-Owner control: Mobile-first
+- Telegram webhook and command router: `backend/telegram-worker/src/index.js`
+- D1 schema and migrations: `backend/telegram-worker/migrations/`
+- Worker deployment and webhook registration: `.github/workflows/deploy-worker.yml`
+- Worker safety/integrity tests: `backend/telegram-worker/test/`
+- Mobile Owner dashboard: `workspaces/ai-virtual-office/`
+- Integration map: `workspaces/ai-virtual-office/docs/EXISTING_SYSTEM_INTEGRATION_MAP.md`
 
----
+## Current direction
 
-🏢 ORGANIZATIONS
+Do not rebuild the Telegram bot, task manager, agent registry, approval ledger, or database. Continue by verifying the existing deployment, adding authenticated dashboard API routes to the existing Worker, and connecting the frontend to those routes.
 
-1. PRB AI COMPANY
+The dashboard currently contains demo/sample UI data and has not yet been wired to an authenticated Worker REST API. The Worker already processes operational commands through Telegram's webhook, but the dashboard API is a remaining integration task.
 
-AI-powered content production and business operations for Pangkas Rambut Barokah.
+## Cost policy
 
-Primary workflow:
-Footage → Analysis → Content Strategy → Editing → QC → Owner Approval → Publishing
+- Use free/open-source services and verified free-tier AI models during bootstrap.
+- No paid API, paid model fallback, paid hosting, storage, subscription, or billing without separate explicit Owner approval.
+- When a free quota is exhausted, pause/queue and report the limit.
+- Keep all secrets server-side. Never put bot tokens, webhook secrets, provider keys, or GitHub tokens in frontend assets.
 
-2. NARA QUIET STUDIO
+## Workspaces
 
-AI-powered horror storytelling and animation production.
+- `workspaces/ai-virtual-office/`: Owner dashboard.
+- `workspaces/prb/`: PRB tools and BarokahOS.
+- `workspaces/nara/`: Nara Quiet workspace.
 
-Primary workflow:
-Idea → Story → Script → Storyboard → Assets → Animation → Editing → QC → Owner Approval
+## Development rule
 
----
-
-🧠 SHARED INFRASTRUCTURE
-
-- AI Orchestrator
-- AI Model Router
-- Agent System
-- Backend & API
-- Database & Memory
-- Shared Cloud Storage
-- Task Queue
-- Automation
-- Compute Workers
-- Monitoring & Logging
-- Security & Backup
-- Cost Management
-
----
-
-📱 OWNER CONTROL CENTER
-
-Primary device: Android Smartphone
-
-Primary interface: Telegram HQ Bot
-
-Owner responsibilities:
-
-- Give instructions
-- Upload source material
-- Review work
-- Request revisions
-- Approve final outputs
-- Monitor projects and costs
-
----
-
-📚 MASTER DOCUMENTS
-
-- MASTER_BLUEPRINT.md
-- architecture/SYSTEM_ARCHITECTURE.md
-- infrastructure/INFRASTRUCTURE_PLAN.md
-- ROADMAP.md
-- IMPLEMENTATION_CHECKLIST.md
-
----
-
-🚧 CURRENT STATUS
-
-Phase: 0 - Foundation
-
-Current progress:
-
-- [x] GitHub account created
-- [x] HQ repository created
-- [x] Master Blueprint documented
-- [x] System Architecture documented
-- [x] Infrastructure Plan documented
-- [x] Roadmap documented
-- [ ] Implementation Checklist audited
-- [ ] HQ Dashboard completed
-- [ ] Telegram HQ Bot
-- [ ] Core backend
-- [ ] Shared storage
-- [ ] PRB AI workflow
-- [ ] Nara Quiet workflow
-
----
-
-⚙️ DEVELOPMENT PRINCIPLES
-
-1. Mobile-first operation
-2. Modular architecture
-3. Shared infrastructure
-4. Provider-agnostic AI
-5. Cost-efficient development
-6. Free tools first
-7. Human approval for critical actions
-8. Versioned projects and outputs
-9. Security-first
-10. Scalable without rebuilding from zero
-
----
-
-Owner: barokah-star
-Repository: ai-operations-hq
-Status: Foundation & Planning
+Reuse what exists. Verify before rebuilding. Remove only confirmed-unused duplicate paths. Report what is implemented, tested, deployed, and still unverified separately.
