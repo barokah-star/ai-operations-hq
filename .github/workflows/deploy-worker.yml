@@ -60,6 +60,14 @@ jobs:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
 
+      - name: Configure dashboard Owner identity
+        if: secrets.OWNER_USER_ID != ''
+        run: printf '%s' "$OWNER_USER_ID" | npx wrangler secret put OWNER_USER_ID
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          OWNER_USER_ID: ${{ secrets.OWNER_USER_ID }}
+
       - name: Configure AI provider secrets on Worker
         if: env.AI_CONFIGURED == 'true'
         run: |
