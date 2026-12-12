@@ -26,7 +26,7 @@ This repository currently contains a frontend prototype. It does not yet provide
 
 All agent statuses, percentages, and tasks currently shown in the prototype are sample data. Do not treat them as live execution. The office view is a lightweight placeholder, not the final interactive 3D scene.
 
-## Functional-first implementation sequence
+## Backend scaffold added\n\nAn initial FastAPI + SQLite scaffold now exists in `backend/`. It includes a guarded Owner API, agent registry, task creation/list/detail, assignment, validated status transitions, task event history, and approval decision records. Agent execution, Telegram authentication/webhook, frontend API wiring, automated tests, and production deployment are still pending. Approval endpoints only record decisions and do not execute external actions. See `backend/README.md`.\n\n## Functional-first implementation sequence
 
 1. Define task, agent, approval, status, report, and audit-log contracts.
 2. Build secure Owner control through Telegram bot + Mini App launch validation.
