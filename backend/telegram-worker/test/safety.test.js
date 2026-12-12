@@ -65,3 +65,47 @@ test("GitHub draft writer is restricted to workspace paths and draft PRs", async
   assert.match(helper, /GITHUB_TOKEN/);
   assert.doesNotMatch(helper, /force=true|deleteRef|mergePullRequest/);
 });
+
+test("free execution accepts only HTTPS Gemini and Groq provider hosts", async () => {
+  const { freeProviderConfigurationError } = await import("../src/index.js");
+  const base = {
+    AI_API_KEY: "test-key",
+    AI_MODEL: "test-model",
+    AI_API_MODE: "chat_completions",
+  };
+  assert.equal(freeProviderConfigurationError({
+    ...base,
+    AI_PROVIDER: "gemini-compatible",
+    AI_API_URL: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+  }), null);
+  assert.equal(freeProviderConfigurationError({
+    ...base,
+    AI_PROVIDER: "groq-compatible",
+    AI_API_URL: "https://api.groq.com/openai/v1/chat/completions",
+  }), null);
+  assert.match(freeProviderConfigurationError({
+    ...base,
+    AI_PROVIDER: "openai",
+    AI_API_URL: "https://api.openai.com/v1/responses",
+  }), /hanya mengizinkan provider Gemini atau Groq/);
+  assert.match(freeProviderConfigurationError({
+    ...base,
+    AI_PROVIDER: "groq-compatible",
+    AI_API_URL: "http://api.groq.com/openai/v1/chat/completions",
+  }), /host resmi provider/);
+  assert.match(freeProviderConfigurationError({
+    ...base,
+    AI_PROVIDER: "gemini-compatible",
+    AI_API_MODE: "responses",
+    AI_API_URL: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+  }), /hanya mengizinkan chat_completions/);
+});
+
+test("provider status does not silently default to a paid provider", async () => {
+  const start = source.indexOf("async function providerStatus");
+  const end = source.indexOf("async function taskResult", start);
+  assert.ok(start >= 0 && end > start, "provider status function must exist");
+  const fn = source.slice(start, end);
+  assert.match(fn, /env\.AI_PROVIDER \|\| "belum dipilih"/);
+  assert.match(fn, /env\.AI_PROVIDER && env\.AI_API_URL/);
+});
