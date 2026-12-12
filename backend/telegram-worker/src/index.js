@@ -968,3 +968,4 @@ export default {
       return new Response("Internal error", { status: 500 });
     }
   },
+};
