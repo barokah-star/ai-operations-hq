@@ -816,6 +816,9 @@ async function handleMessage(update, env) {
       case "/agents":
         reply = await listAgents(env);
         break;
+      case "/orchestrate":
+        reply = args ? await orchestrateTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /orchestrate <id>";
+        break;
       case "/dispatch":
         reply = args ? await dispatchTask(env, chatId, args.split(/\s+/)[0]) : "Format: /dispatch <id>";
         break;
