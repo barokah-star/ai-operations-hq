@@ -381,8 +381,8 @@ export function chooseAgent(workspace, instruction) {
   }
   if (workspace === "NARA") {
     if (/riset|research|tren|audiens|kompetitor|topik/.test(value)) return "research-analyst";
-    if (/storyboard|visual|gambar|prompt|scene|adegan|editing|video|produksi/.test(value)) return "nara-production";
     if (/upload|publikasi|distribusi|judul|thumbnail|analytics|analitik|retensi/.test(value)) return "nara-distribution";
+    if (/storyboard|visual|gambar|prompt|scene|adegan|editing|video|produksi/.test(value)) return "nara-production";
     return "nara-script";
   }
   if (/database|postgres|sql|backend|api|cloudflare|github|server|kode|coding|arsitektur|infrastruktur/.test(value)) return "platform-engineer";
