@@ -80,6 +80,7 @@ function helpText() {
     "/verifylog <id> - Lihat riwayat verifikasi",
     "/tasks - Lihat 10 tugas terbaru",
     "/agents - Lihat daftar AI Agent terdaftar",
+    "/orchestrate <id> - AI Manager memecah tugas menjadi sub-tugas (butuh AI gratis aktif)",
     "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
     "/execute <id> - Jalankan tugas oleh Agent (butuh API AI)",
     "/provider - Lihat konfigurasi provider AI (tanpa membuka secret)",
@@ -401,6 +402,53 @@ export function chooseAgent(workspace, instruction) {
   if (/keuangan|laba|profit|biaya|modal|cashflow|laporan/.test(value)) return "shared-finance";
   if (/kualitas|qc|review|periksa|validasi hasil/.test(value)) return "qa-reviewer";
   return "hq-orchestrator";
+}
+
+
+async function orchestrateTask(env, chatId, short) {
+  if (!env.AI_API_KEY || !env.AI_MODEL || (env.AI_EXECUTION_MODE || "disabled").toLowerCase() !== "free") {
+    return "AI Manager belum dapat menyusun rencana: eksekusi AI mode gratis belum dikonfigurasi dan diaktifkan. Tidak ada API dipanggil.";
+  }
+  const blocked = freeProviderConfigurationError(env);
+  if (blocked) return blocked;
+  const rows = await env.DB.prepare(
+    "SELECT id, workspace, title, instruction, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+  ).bind(String(chatId), short + "%").all();
+  if (!rows.results?.length) return "Tugas tidak ditemukan.";
+  if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const parent = rows.results[0];
+  if (!["CREATED", "READY", "REVISION"].includes(parent.status)) return "Rencana hanya dapat dibuat untuk tugas berstatus CREATED, READY, atau REVISION.";
+  const existing = await env.DB.prepare("SELECT COUNT(*) AS total FROM tasks WHERE parent_task_id = ?").bind(parent.id).first();
+  if (Number(existing?.total || 0) > 0) return "Tugas ini sudah memiliki sub-tugas. Gunakan /tasks untuk melihatnya; rencana tidak dibuat ulang agar tidak menggandakan pekerjaan.";
+  const planTask = {
+    workspace: parent.workspace,
+    instruction: "Buat rencana kerja untuk tugas berikut. Kembalikan JSON valid saja dengan bentuk {\"steps\":[{\"title\":\"...\",\"instruction\":\"...\",\"specialist\":\"...\",\"acceptance_criteria\":[\"...\"]}]}. Buat 2 sampai 5 langkah berurutan, setiap langkah harus bisa dikerjakan mandiri dan memiliki kriteria penerimaan. specialist harus salah satu dari: research-analyst, platform-engineer, prb-operations, prb-marketing, prb-product-growth, prb-customer-insight, shared-finance, nara-script, nara-production, nara-distribution. Jangan membuat langkah yang memerlukan tindakan eksternal otomatis, publikasi, transaksi, atau pengeluaran uang. Tugas induk: " + parent.title + "\nInstruksi lengkap: " + parent.instruction,
+    agent_name: "AI Manager",
+    role: "Orchestrator",
+    description: "Memecah tugas menjadi rencana kerja terukur.",
+    agent_instructions: "Return JSON only. Do not invent facts. Keep steps sequential and within workspace scope."
+  };
+  let output;
+  try { output = await callAIProvider(env, planTask); }
+  catch (error) { return "AI Manager gagal menyusun rencana: " + String(error?.message || error).slice(0, 500) + ". Belum ada sub-tugas dibuat."; }
+  let parsed;
+  try { parsed = JSON.parse(output.result); } catch { return "AI Manager mengembalikan format bukan JSON valid. Tidak ada sub-tugas dibuat."; }
+  const steps = parsed?.steps;
+  const allowed = new Set(["research-analyst","platform-engineer","prb-operations","prb-marketing","prb-product-growth","prb-customer-insight","shared-finance","nara-script","nara-production","nara-distribution"]);
+  if (!Array.isArray(steps) || steps.length < 2 || steps.length > 5 || steps.some(s => !s || typeof s.title !== "string" || !s.title.trim() || s.title.length > 120 || typeof s.instruction !== "string" || !s.instruction.trim() || s.instruction.length > 1800 || !allowed.has(s.specialist) || !Array.isArray(s.acceptance_criteria) || s.acceptance_criteria.length < 1 || s.acceptance_criteria.length > 5 || s.acceptance_criteria.some(c => typeof c !== "string" || !c.trim() || c.length > 250))) {
+    return "Rencana AI Manager tidak lolos validasi struktur, spesialisasi, atau kriteria. Tidak ada sub-tugas dibuat.";
+  }
+  const statements = steps.map((step, index) => {
+    const id = crypto.randomUUID();
+    const title = step.title.trim();
+    const instruction = step.instruction.trim();
+    return env.DB.prepare("INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id, source, parent_task_id, plan_order, task_kind, acceptance_criteria) VALUES (?, ?, ?, ?, ?, 'AI_MANAGER_PLAN', ?, ?, 'SUBTASK', ?)")
+      .bind(id, parent.workspace, title, instruction, String(chatId), parent.id, index + 1, JSON.stringify(step.acceptance_criteria));
+  });
+  await env.DB.batch(statements);
+  await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'ORCHESTRATION_PLAN_CREATED', 'AI_MANAGER', ?)")
+    .bind(crypto.randomUUID(), parent.id, JSON.stringify({subtasks: steps.length, provider: output.provider, model: output.model})).run();
+  return "🧭 AI MANAGER: RENCANA DIBUAT\nTugas induk: " + shortId(parent.id) + "\nSub-tugas: " + steps.length + "\n\n" + steps.map((s,i) => (i+1) + ". " + s.title + "\n   Spesialis: " + s.specialist + "\n   Kriteria: " + s.acceptance_criteria.join("; ")).join("\n\n") + "\n\nSemua sub-tugas masih CREATED. Belum ada Agent yang dieksekusi dan belum ada tindakan eksternal. Dispatch dan execute tiap sub-tugas secara terpisah.";
 }
 
 async function dispatchTask(env, chatId, short) {
