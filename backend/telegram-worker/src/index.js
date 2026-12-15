@@ -435,6 +435,8 @@ async function orchestrateTask(env, chatId, short) {
   try { parsed = JSON.parse(output.result); } catch { return "AI Manager mengembalikan format bukan JSON valid. Tidak ada sub-tugas dibuat."; }
   const steps = parsed?.steps;
   const allowed = new Set(["research-analyst","platform-engineer","prb-operations","prb-marketing","prb-product-growth","prb-customer-insight","shared-finance","nara-script","nara-production","nara-distribution"]);
+  const workspaceAllowed = parent.workspace === "PRB" ? new Set(["research-analyst","prb-operations","prb-marketing","prb-product-growth","prb-customer-insight","shared-finance"]) : parent.workspace === "NARA" ? new Set(["research-analyst","nara-script","nara-production","nara-distribution","shared-finance"]) : allowed;
+  if (steps.some(step => !workspaceAllowed.has(step.specialist))) return "Rencana melanggar batas spesialisasi workspace. Tidak ada sub-tugas dibuat.";
   if (!Array.isArray(steps) || steps.length < 2 || steps.length > 5 || steps.some(s => !s || typeof s.title !== "string" || !s.title.trim() || s.title.length > 120 || typeof s.instruction !== "string" || !s.instruction.trim() || s.instruction.length > 1800 || !allowed.has(s.specialist) || !Array.isArray(s.acceptance_criteria) || s.acceptance_criteria.length < 1 || s.acceptance_criteria.length > 5 || s.acceptance_criteria.some(c => typeof c !== "string" || !c.trim() || c.length > 250))) {
     return "Rencana AI Manager tidak lolos validasi struktur, spesialisasi, atau kriteria. Tidak ada sub-tugas dibuat.";
   }
@@ -442,8 +444,8 @@ async function orchestrateTask(env, chatId, short) {
     const id = crypto.randomUUID();
     const title = step.title.trim();
     const instruction = step.instruction.trim();
-    return env.DB.prepare("INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id, source, parent_task_id, plan_order, task_kind, acceptance_criteria) VALUES (?, ?, ?, ?, ?, 'AI_MANAGER_PLAN', ?, ?, 'SUBTASK', ?)")
-      .bind(id, parent.workspace, title, instruction, String(chatId), parent.id, index + 1, JSON.stringify(step.acceptance_criteria));
+    return env.DB.prepare("INSERT INTO tasks (id, workspace, title, instruction, owner_chat_id, source, parent_task_id, plan_order, task_kind, acceptance_criteria, assigned_agent_id) VALUES (?, ?, ?, ?, ?, 'AI_MANAGER_PLAN', ?, ?, 'SUBTASK', ?, ?)")
+      .bind(id, parent.workspace, title, instruction, String(chatId), parent.id, index + 1, JSON.stringify(step.acceptance_criteria), step.specialist);
   });
   await env.DB.batch(statements);
   await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'ORCHESTRATION_PLAN_CREATED', 'AI_MANAGER', ?)")
@@ -453,7 +455,7 @@ async function orchestrateTask(env, chatId, short) {
 
 async function dispatchTask(env, chatId, short) {
   const matches = await env.DB.prepare(
-    "SELECT id, workspace, instruction, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
+    "SELECT id, workspace, instruction, status, assigned_agent_id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
   ).bind(String(chatId), `${short}%`).all();
   if (!matches.results?.length) return "Tugas tidak ditemukan. Gunakan /tasks untuk melihat ID.";
   if (matches.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas. Gunakan lebih banyak karakter ID.";
@@ -461,7 +463,7 @@ async function dispatchTask(env, chatId, short) {
   if (!["CREATED", "READY", "REVISION"].includes(task.status)) {
     return `Tugas ${shortId(task.id)} berstatus ${task.status} dan tidak bisa didispatch.`;
   }
-  const agentId = chooseAgent(task.workspace, task.instruction);
+  const agentId = task.assigned_agent_id || chooseAgent(task.workspace, task.instruction);
   const agent = await env.DB.prepare(
     "SELECT id, name FROM agents WHERE id = ? AND status = 'ACTIVE'"
   ).bind(agentId).first();
@@ -817,7 +819,7 @@ async function handleMessage(update, env) {
         reply = await listAgents(env);
         break;
       case "/orchestrate":
-        reply = args ? await orchestrateTask(env, chatId, args.split(/\\s+/)[0]) : "Format: /orchestrate <id>";
+        reply = args ? await orchestrateTask(env, chatId, args.split(/\s+/)[0]) : "Format: /orchestrate <id>";
         break;
       case "/dispatch":
         reply = args ? await dispatchTask(env, chatId, args.split(/\s+/)[0]) : "Format: /dispatch <id>";
