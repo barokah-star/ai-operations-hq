@@ -6,6 +6,7 @@ const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8
 const repairMigration = await readFile(new URL("../migrations/0007_bounded_repair.sql", import.meta.url), "utf8");
 const verificationMigration = await readFile(new URL("../migrations/0008_verification.sql", import.meta.url), "utf8");
 const artifactMigration = await readFile(new URL("../migrations/0009_task_artifacts.sql", import.meta.url), "utf8");
+const employeeMigration = await readFile(new URL("../migrations/0010_ai_employee_profiles.sql", import.meta.url), "utf8");
 
 test("Owner-facing recovery commands are registered", () => {
   for (const command of ["/diagnose", "/repairplan", "/repairlog", "/verify", "/verifylog"]) {
@@ -131,4 +132,19 @@ test("Telegram Mini App authentication verifies HMAC, freshness, and Owner ident
   assert.equal((await validateTelegramInitData(valid,{BOT_TOKEN:token,OWNER_USER_ID:"111"},now)).reason,"not_owner");
   assert.equal((await validateTelegramInitData(valid,{BOT_TOKEN:token,OWNER_USER_ID:ownerId},now+3601)).reason,"expired");
   assert.equal((await validateTelegramInitData(valid+"&query_id=altered",{BOT_TOKEN:token,OWNER_USER_ID:ownerId},now)).reason,"bad_signature");
+});
+
+
+test("AI employee profiles define scoped PRB and Nara specialists", async () => {
+  const { chooseAgent } = await import("../src/index.js");
+  assert.equal(chooseAgent("PRB", "Buat strategi promosi TikTok"), "prb-marketing");
+  assert.equal(chooseAgent("PRB", "Riset produk affiliate Shopee"), "prb-product-growth");
+  assert.equal(chooseAgent("NARA", "Buat storyboard adegan horor"), "nara-production");
+  assert.equal(chooseAgent("NARA", "Buat naskah episode baru"), "nara-script");
+  assert.equal(chooseAgent("NARA", "Analisis retensi video"), "nara-distribution");
+  for (const id of ["prb-marketing", "prb-product-growth", "prb-customer-insight", "nara-script", "nara-production", "nara-distribution", "shared-finance"]) {
+    assert.ok(employeeMigration.includes("('" + id + "'"), "missing employee profile " + id);
+  }
+  assert.match(employeeMigration, /permission_scope/);
+  assert.match(employeeMigration, /instructions/);
 });
