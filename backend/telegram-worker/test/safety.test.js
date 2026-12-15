@@ -100,12 +100,13 @@ test("free execution accepts only HTTPS Gemini and Groq provider hosts", async (
   assert.match(freeProviderConfigurationError({
     ...base,
     AI_PROVIDER: "groq-compatible",
+    AI_MODEL: "openai/gpt-oss-20b",
     AI_API_URL: "http://api.groq.com/openai/v1/chat/completions",
   }), /host resmi provider/);
   assert.match(freeProviderConfigurationError({
     ...base,
     AI_PROVIDER: "groq-compatible",
-    AI_API_MODEL: "openai/gpt-oss-20b",
+    AI_MODEL: "openai/gpt-oss-20b",
     AI_API_MODE: "responses",
     AI_API_URL: "https://api.groq.com/openai/v1/chat/completions",
   }), /hanya mengizinkan chat_completions/);
@@ -189,4 +190,7 @@ test("AI Manager orchestration is provider-gated, bounded, validated, and create
   assert.match(fn, /SUBTASK/);
   assert.match(fn, /Belum ada sub-tugas dibuat/);
   assert.match(fn, /Semua sub-tugas masih CREATED/);
+  assert.match(source, /max_completion_tokens: 1200/);
+  assert.match(source, /response_format: \{ type: "json_object" \}/);
+  assert.match(source, /reasoning_format: "hidden"/);
 });
