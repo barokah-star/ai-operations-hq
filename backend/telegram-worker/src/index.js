@@ -362,11 +362,11 @@ async function cancelTask(env, chatId, short) {
 
 async function listAgents(env) {
   const result = await env.DB.prepare(
-    "SELECT id, name, role, description, department, mission, permission_scope, kpis, status FROM agents ORDER BY department, name"
+    "SELECT id, name, role, description, department, mission, permission_scope, kpis, status, character_id, character_name, character_visual_identity FROM agents ORDER BY character_name, department, name"
   ).all();
   if (!result.results?.length) return "Belum ada Agent terdaftar.";
   return "🤖 AI EMPLOYEE REGISTRY\n\n" + result.results.map((a) =>
-    `• ${a.name} [${a.status}]\n  ID: ${a.id}\n  Divisi: ${a.department || "HQ"} · Peran: ${a.role}\n  Misi: ${a.mission || a.description}\n  Izin: ${a.permission_scope || "DRAFT"}\n  KPI: ${a.kpis || "Belum ditetapkan"}`
+    `• ${a.character_name ? a.character_name + " · " : ""}${a.name} [${a.status}]\n  ID: ${a.id}\n  Divisi: ${a.department || "HQ"} · Spesialisasi: ${a.role}\n  Misi: ${a.mission || a.description}\n  Identitas karakter: ${a.character_visual_identity || "Fungsi internal tanpa karakter visual"}\n  Izin: ${a.permission_scope || "DRAFT"}\n  KPI: ${a.kpis || "Belum ditetapkan"}`
   ).join("\n\n");
 }
 
