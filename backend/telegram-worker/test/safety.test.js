@@ -148,3 +148,22 @@ test("AI employee profiles define scoped PRB and Nara specialists", async () => 
   assert.match(employeeMigration, /permission_scope/);
   assert.match(employeeMigration, /instructions/);
 });
+
+
+test("specialist profiles map to the five canonical visual employees", async () => {
+  const mapping = await readFile(new URL("../migrations/0011_character_specialization_mapping.sql", import.meta.url), "utf8");
+  const expected = [
+    ["reno", "research-analyst", "prb-customer-insight"],
+    ["luna", "nara-creative", "nara-script", "nara-production"],
+    ["kaito", "platform-engineer"],
+    ["mira", "prb-operations", "prb-marketing", "prb-product-growth"],
+    ["raka", "shared-finance", "nara-distribution"],
+    ["ai-manager", "hq-orchestrator"]
+  ];
+  for (const [character, ...ids] of expected) {
+    const statement = mapping.split(";").find(s => s.includes("character_id = '" + character + "'"));
+    assert.ok(statement, "missing character mapping " + character);
+    for (const id of ids) assert.ok(statement.includes("'" + id + "'"), character + " missing " + id);
+  }
+  assert.match(source, /character_visual_identity/);
+});
