@@ -29,14 +29,14 @@ const PROVIDER_CATALOG = [
     label: "Google Gemini",
     apiMode: "chat_completions",
     endpoint: "Custom endpoint required",
-    notes: "Gunakan hanya endpoint/model yang dokumentasinya mendukung format kompatibel. Free tier bergantung model, wilayah, dan kuota.",
+    notes: "Belum diaktifkan pada jalur produksi awal; perlu validasi autentikasi dan kuota terpisah.",
   },
   {
     id: "groq-compatible",
     label: "Groq",
     apiMode: "chat_completions",
     endpoint: "Custom endpoint required",
-    notes: "OpenAI-compatible untuk model yang didukung. Free tier memiliki batas dan dapat berubah.",
+    notes: "Jalur pertama: Groq Free + openai/gpt-oss-20b. Gunakan akun Free tanpa upgrade Developer; kuota Free mengikuti Console.",
   },
   {
     id: "cloudflare-ai-compatible",
@@ -426,7 +426,8 @@ async function orchestrateTask(env, chatId, short) {
     agent_name: "AI Manager",
     role: "Orchestrator",
     description: "Memecah tugas menjadi rencana kerja terukur.",
-    agent_instructions: "Return JSON only. Do not invent facts. Keep steps sequential and within workspace scope."
+    agent_instructions: "Return JSON only. Do not invent facts. Keep steps sequential and within workspace scope.",
+    output_format: "json"
   };
   let output;
   try { output = await callAIProvider(env, planTask); }
@@ -479,12 +480,12 @@ export function freeProviderConfigurationError(env) {
   const provider = String(env.AI_PROVIDER || "").toLowerCase();
   const mode = String(env.AI_API_MODE || "chat_completions").toLowerCase();
   const rawUrl = String(env.AI_API_URL || "");
-  const allowedHosts = {
-    "gemini-compatible": new Set(["generativelanguage.googleapis.com"]),
-    "groq-compatible": new Set(["api.groq.com"]),
-  };
+  const allowedHosts = { "groq-compatible": new Set(["api.groq.com"]) };
   if (!allowedHosts[provider]) {
-    return "COST CONTROLLER: mode gratis hanya mengizinkan provider Gemini atau Groq yang diverifikasi. Provider belum diizinkan; tidak ada API dipanggil.";
+    return "COST CONTROLLER: mode gratis saat ini hanya mengizinkan Groq Free yang diverifikasi. Provider belum diizinkan; tidak ada API dipanggil.";
+  }
+  if (String(env.AI_MODEL || "") !== "openai/gpt-oss-20b") {
+    return "COST CONTROLLER: model gratis yang diizinkan saat ini hanya openai/gpt-oss-20b. Tidak ada API dipanggil.";
   }
   if (mode !== "chat_completions") {
     return "COST CONTROLLER: mode gratis hanya mengizinkan chat_completions. Tidak ada API dipanggil.";
@@ -523,12 +524,12 @@ async function callAIProvider(env, task) {
       }
     : {
         model,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-        max_tokens: 1200,
-        temperature: 0.2,
+        messages: provider === "groq-compatible"
+          ? [{ role: "user", content: system + "\n\n" + user }]
+          : [{ role: "system", content: system }, { role: "user", content: user }],
+        max_completion_tokens: 1200,
+        temperature: 0.5,
+        ...(task.output_format === "json" ? { response_format: { type: "json_object" }, reasoning_format: "hidden" } : {}),
       };
 
   const controller = new AbortController();
