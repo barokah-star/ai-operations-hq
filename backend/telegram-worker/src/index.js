@@ -914,7 +914,7 @@ async function handleDashboardApi(request, env, url) {
     return apiJson({ ok: true, owner: auth.user, service: "AI Operations HQ", database: "connected" });
   }
   if (request.method === "GET" && url.pathname === "/api/agents") {
-    const rows = await env.DB.prepare("SELECT id, name, role, description, status FROM agents ORDER BY name").all();
+    const rows = await env.DB.prepare("SELECT id, name, role, description, status, department, mission, permission_scope, kpis, character_id, character_name, character_visual_identity FROM agents ORDER BY character_name, name").all();
     return apiJson({ agents: rows.results || [] });
   }
   if (request.method === "GET" && url.pathname === "/api/tasks") {
