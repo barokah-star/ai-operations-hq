@@ -365,9 +365,20 @@ async function listAgents(env) {
     "SELECT id, name, role, description, department, mission, permission_scope, kpis, status, character_id, character_name, character_visual_identity FROM agents ORDER BY character_name, department, name"
   ).all();
   if (!result.results?.length) return "Belum ada Agent terdaftar.";
-  return "🤖 AI EMPLOYEE REGISTRY\n\n" + result.results.map((a) =>
-    `• ${a.character_name ? a.character_name + " · " : ""}${a.name} [${a.status}]\n  ID: ${a.id}\n  Divisi: ${a.department || "HQ"} · Spesialisasi: ${a.role}\n  Misi: ${a.mission || a.description}\n  Identitas karakter: ${a.character_visual_identity || "Fungsi internal tanpa karakter visual"}\n  Izin: ${a.permission_scope || "DRAFT"}\n  KPI: ${a.kpis || "Belum ditetapkan"}`
-  ).join("\n\n");
+  const grouped = new Map();
+  for (const agent of result.results) {
+    const key = agent.character_id || "internal-" + agent.id;
+    if (!grouped.has(key)) grouped.set(key, { character_name: agent.character_name, visual: agent.character_visual_identity, status: agent.status, profiles: [] });
+    const group = grouped.get(key);
+    group.profiles.push(agent);
+    if (agent.status !== "ACTIVE") group.status = agent.status;
+  }
+  return "🤖 AI EMPLOYEE REGISTRY\n\n" + [...grouped.values()].map((group) => {
+    const profiles = group.profiles;
+    const departments = [...new Set(profiles.map((a) => a.department || "HQ"))].join(", ");
+    const missions = [...new Set(profiles.map((a) => a.mission || a.description).filter(Boolean))];
+    return `• ${group.character_name || "Internal QA"} [${group.status}]\n  Karakter: ${group.visual || "Fungsi internal tanpa karakter visual"}\n  Divisi: ${departments}\n  Spesialisasi: ${profiles.map((a) => a.role).join(", ")}\n  Profil kerja: ${profiles.map((a) => a.name).join(", ")}\n  Misi: ${missions.join(" | ")}\n  Izin tertinggi: ${profiles.some((a) => a.permission_scope === "EXTERNAL_ACTION") ? "EXTERNAL_ACTION" : profiles.some((a) => a.permission_scope === "EXECUTE_INTERNAL") ? "EXECUTE_INTERNAL" : profiles.some((a) => a.permission_scope === "DRAFT") ? "DRAFT" : "READ"}`;
+  }).join("\n\n");
 }
 
 export function chooseAgent(workspace, instruction) {
