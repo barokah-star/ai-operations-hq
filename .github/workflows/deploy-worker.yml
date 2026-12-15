@@ -18,6 +18,7 @@ jobs:
     env:
       TELEGRAM_CONFIGURED: ${{ secrets.BOT_TOKEN != '' && secrets.WEBHOOK_SECRET != '' }}
       AI_CONFIGURED: ${{ secrets.AI_API_KEY != '' && secrets.AI_MODEL != '' }}
+      AI_MODE_CONFIGURED: ${{ secrets.AI_EXECUTION_MODE != '' }}
       GITHUB_CONFIGURED: ${{ secrets.GITHUB_TOKEN != '' }}
       OWNER_ID_CONFIGURED: ${{ secrets.OWNER_USER_ID != '' }}
     defaults:
@@ -83,6 +84,9 @@ jobs:
           if [ -n "$AI_API_MODE" ]; then
             printf '%s' "$AI_API_MODE" | npx wrangler secret put AI_API_MODE
           fi
+          if [ -n "$AI_EXECUTION_MODE" ]; then
+            printf '%s' "$AI_EXECUTION_MODE" | npx wrangler secret put AI_EXECUTION_MODE
+          fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -91,6 +95,7 @@ jobs:
           AI_API_URL: ${{ secrets.AI_API_URL }}
           AI_PROVIDER: ${{ secrets.AI_PROVIDER }}
           AI_API_MODE: ${{ secrets.AI_API_MODE }}
+          AI_EXECUTION_MODE: ${{ secrets.AI_EXECUTION_MODE }}
 
       - name: Configure optional GitHub integration secret
         if: env.GITHUB_CONFIGURED == 'true'
