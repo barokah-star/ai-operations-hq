@@ -68,6 +68,7 @@ function helpText() {
     "/start - Mulai",
     "/help - Bantuan",
     "/status - Status sistem",
+    "/myid - Tampilkan ID Telegram untuk konfigurasi Owner dashboard",
     "/task <instruksi> - Buat dan simpan tugas",
     "/criteria <id> <kriteria1 | kriteria2> - Tetapkan kriteria penerimaan",
     "/review <id> - Jalankan pemeriksaan QC dasar",
@@ -760,6 +761,9 @@ async function handleMessage(update, env) {
       case "/start":
       case "/help":
         reply = "HQ online. Telegram terhubung ke AI Operations HQ.\n\n" + helpText();
+        break;
+      case "/myid":
+        reply = "Telegram ID akun ini: " + String(chatId) + "\nMasukkan angka ini sebagai GitHub Actions secret OWNER_USER_ID. Jangan kirim token atau API key ke chat.";
         break;
       case "/status":
         reply = "🟢 AI Operations HQ\n\nTelegram Gateway: ONLINE\nBackend: ONLINE\nDatabase D1: TERHUBUNG\nTask Manager: AKTIF\nAI execution: BELUM AKTIF\nQuality Control: BASELINE AKTIF (review owner diperlukan)";
