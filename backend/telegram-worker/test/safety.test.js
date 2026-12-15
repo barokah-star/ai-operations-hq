@@ -117,7 +117,7 @@ test("Telegram Mini App authentication verifies HMAC, freshness, and Owner ident
   const now = 1797073200;
   async function sign(fields) {
     const params = new URLSearchParams(fields);
-    const check = [...params.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>k+"="+v).join("\\n");
+    const check = [...params.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>k+"="+v).join("\n");
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("WebAppData"), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
     const secret = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(token));
     const hkey = await crypto.subtle.importKey("raw", secret, {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
