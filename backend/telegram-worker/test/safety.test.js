@@ -76,14 +76,22 @@ test("free execution accepts only HTTPS Gemini and Groq provider hosts", async (
   };
   assert.equal(freeProviderConfigurationError({
     ...base,
-    AI_PROVIDER: "gemini-compatible",
-    AI_API_URL: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-  }), null);
-  assert.equal(freeProviderConfigurationError({
-    ...base,
     AI_PROVIDER: "groq-compatible",
+    AI_MODEL: "openai/gpt-oss-20b",
     AI_API_URL: "https://api.groq.com/openai/v1/chat/completions",
   }), null);
+  assert.match(freeProviderConfigurationError({
+    ...base,
+    AI_PROVIDER: "groq-compatible",
+    AI_MODEL: "openai/gpt-oss-120b",
+    AI_API_URL: "https://api.groq.com/openai/v1/chat/completions",
+  }), /hanya openai\\/gpt-oss-20b/);
+  assert.match(freeProviderConfigurationError({
+    ...base,
+    AI_PROVIDER: "gemini-compatible",
+    AI_MODEL: "gemini-test",
+    AI_API_URL: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+  }), /hanya mengizinkan Groq Free/);
   assert.match(freeProviderConfigurationError({
     ...base,
     AI_PROVIDER: "openai",
