@@ -362,24 +362,33 @@ async function cancelTask(env, chatId, short) {
 
 async function listAgents(env) {
   const result = await env.DB.prepare(
-    "SELECT id, name, role, description, status FROM agents ORDER BY name"
+    "SELECT id, name, role, description, department, mission, permission_scope, kpis, status FROM agents ORDER BY department, name"
   ).all();
   if (!result.results?.length) return "Belum ada Agent terdaftar.";
-  return "🤖 AGENT REGISTRY\n\n" + result.results.map((a) =>
-    `• ${a.name} [${a.status}]\n  ID: ${a.id}\n  Peran: ${a.role}\n  ${a.description}`
+  return "🤖 AI EMPLOYEE REGISTRY\n\n" + result.results.map((a) =>
+    `• ${a.name} [${a.status}]\n  ID: ${a.id}\n  Divisi: ${a.department || "HQ"} · Peran: ${a.role}\n  Misi: ${a.mission || a.description}\n  Izin: ${a.permission_scope || "DRAFT"}\n  KPI: ${a.kpis || "Belum ditetapkan"}`
   ).join("\n\n");
 }
 
-function chooseAgent(workspace, instruction) {
-  const value = instruction.toLowerCase();
-  if (workspace === "PRB") return "prb-operations";
-  if (workspace === "NARA") return "nara-creative";
-  if (/database|postgres|sql|backend|api|cloudflare|github|server|kode|coding|arsitektur|infrastruktur/.test(value)) {
-    return "platform-engineer";
+export function chooseAgent(workspace, instruction) {
+  const value = String(instruction || "").toLowerCase();
+  if (workspace === "PRB") {
+    if (/affiliate|shopee|produk|produk|komisi|listing|reseller|dropship/.test(value)) return "prb-product-growth";
+    if (/promosi|marketing|konten|instagram|tiktok|facebook|iklan|kampanye/.test(value)) return "prb-marketing";
+    if (/keuangan|laba|profit|biaya|modal|cashflow|laporan/.test(value)) return "shared-finance";
+    if (/pelanggan|customer|retensi|komplain|ulasan|repeat|booking/.test(value)) return "prb-customer-insight";
+    return "prb-operations";
   }
-  if (/riset|research|analisis|analisa|bandingkan|validasi|data|informasi/.test(value)) {
-    return "research-analyst";
+  if (workspace === "NARA") {
+    if (/riset|research|tren|audiens|kompetitor|topik/.test(value)) return "research-analyst";
+    if (/storyboard|visual|gambar|prompt|scene|adegan|editing|video|produksi/.test(value)) return "nara-production";
+    if (/upload|publikasi|distribusi|judul|thumbnail|analytics|analitik|retensi/.test(value)) return "nara-distribution";
+    return "nara-script";
   }
+  if (/database|postgres|sql|backend|api|cloudflare|github|server|kode|coding|arsitektur|infrastruktur/.test(value)) return "platform-engineer";
+  if (/riset|research|analisis|analisa|bandingkan|validasi|data|informasi/.test(value)) return "research-analyst";
+  if (/keuangan|laba|profit|biaya|modal|cashflow|laporan/.test(value)) return "shared-finance";
+  if (/kualitas|qc|review|periksa|validasi hasil/.test(value)) return "qa-reviewer";
   return "hq-orchestrator";
 }
 
@@ -441,7 +450,7 @@ async function callAIProvider(env, task) {
     : "");
   if (!apiUrl) throw new Error("AI_API_URL belum dikonfigurasi untuk provider ini.");
 
-  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Provide a useful deliverable and next steps. You have no external tools in this run.`;
+  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Role instructions: ${task.agent_instructions || "Follow the task acceptance criteria and stay within your role."} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Provide a useful deliverable and next steps. You have no external tools in this run.`;
   const user = `Workspace: ${task.workspace}\nTask: ${task.instruction}`;
   const body = mode === "responses"
     ? {
@@ -512,7 +521,7 @@ async function executeTask(env, chatId, short) {
     if (blocked) return blocked;
   }
   const matches = await env.DB.prepare(
-    "SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
+    "SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description, a.instructions AS agent_instructions FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
   ).bind(String(chatId), `${short}%`).all();
 
   if (!matches.results?.length) return "Tugas tidak ditemukan. Gunakan /tasks.";
