@@ -539,7 +539,8 @@ export function estimateOpenAICostUsd(model, inputTokens, outputTokens) {
 function estimateTaskTokens(task) {
   const system = [task.agent_name, task.role, task.description, task.agent_instructions || ""].join(" ");
   const user = [task.workspace, task.instruction].join(" ");
-  return Math.ceil((system.length + user.length) / 4);
+  // Conservative preflight: one token per character plus fixed prompt overhead.
+  return system.length + user.length + 512;
 }
 
 async function openAIBudgetPreflight(env, task) {
