@@ -530,7 +530,9 @@ const OPENAI_RATES_USD_PER_MILLION = { "gpt-6-luna": { input: 0.10, output: 0.50
 
 export function estimateOpenAICostUsd(model, inputTokens, outputTokens) {
   const rate = OPENAI_RATES_USD_PER_MILLION[model];
-  if (!rate || !Number.isFinite(Number(inputTokens)) || !Number.isFinite(Number(outputTokens))) return null;
+  if (!rate || inputTokens === null || inputTokens === undefined || outputTokens === null || outputTokens === undefined ||
+      !Number.isFinite(Number(inputTokens)) || !Number.isFinite(Number(outputTokens)) ||
+      Number(inputTokens) < 0 || Number(outputTokens) < 0) return null;
   return (Number(inputTokens) * rate.input + Number(outputTokens) * rate.output) / 1_000_000;
 }
 
@@ -546,7 +548,7 @@ async function openAIBudgetPreflight(env, task) {
   if (!policy?.paid_execution_enabled || budget <= 0) return "COST CONTROLLER: OpenAI diblokir. Persetujuan berbayar dan budget positif belum diaktifkan.";
   const used = await env.DB.prepare("SELECT COALESCE(SUM(estimated_cost_usd),0) AS cost FROM provider_usage WHERE provider='openai' AND created_at >= strftime('%Y-%m-01T00:00:00Z','now')").first();
   const reserve = estimateOpenAICostUsd(env.AI_MODEL, estimateTaskTokens(task), 1200);
-  if (reserve === null) return "COST CONTROLLER: tarif model tidak diketahui. Eksekusi diblokir.";
+  if (reserve === null) return "COST CONTROLLER: estimasi biaya tidak tersedia. Eksekusi diblokir.";
   if (Number(used?.cost || 0) + reserve > budget) return "COST CONTROLLER: eksekusi diblokir. Estimasi biaya request akan melewati budget bulanan OpenAI. Tidak ada API dipanggil.";
   return null;
 }
@@ -684,13 +686,13 @@ async function executeTask(env, chatId, short) {
   if (!["READY", "REVISION"].includes(task.status) || !task.assigned_agent_id) {
     return "Tugas belum siap dieksekusi. Jalankan /dispatch <id> terlebih dahulu.";
   }
+  const provider = (env.AI_PROVIDER || "unconfigured").toLowerCase();
   if (executionMode === "paid" && provider === "openai") {
     const blocked = await openAIBudgetPreflight(env, task);
     if (blocked) return blocked;
   }
 
   const runId = crypto.randomUUID();
-  const provider = (env.AI_PROVIDER || "unconfigured").toLowerCase();
   const model = env.AI_MODEL;
   await env.DB.prepare(
     "INSERT INTO task_runs (id, task_id, agent_id, status, provider, model) VALUES (?, ?, ?, 'RUNNING', ?, ?)"
