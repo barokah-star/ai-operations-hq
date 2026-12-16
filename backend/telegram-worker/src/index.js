@@ -437,6 +437,12 @@ async function orchestrateTask(env, chatId, short) {
   let output;
   try { output = await callAIProvider(env, planTask); }
   catch (error) { return "AI Manager gagal menyusun rencana: " + String(error?.message || error).slice(0, 500) + ". Belum ada sub-tugas dibuat."; }
+  if (output.provider === "openai") {
+    const estimatedCost = estimateOpenAICostUsd(output.model, output.inputTokens, output.outputTokens);
+    await env.DB.prepare(
+      "INSERT INTO provider_usage (id, task_id, run_id, workspace, provider, model, input_tokens, output_tokens, estimated_cost_usd, usage_status) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 'RECORDED')"
+    ).bind(crypto.randomUUID(), parent.id, parent.workspace, output.provider, output.model, output.inputTokens, output.outputTokens, estimatedCost).run();
+  }
   let parsed;
   try { parsed = JSON.parse(output.result); } catch { return "AI Manager mengembalikan format bukan JSON valid. Tidak ada sub-tugas dibuat."; }
   const steps = parsed?.steps;
