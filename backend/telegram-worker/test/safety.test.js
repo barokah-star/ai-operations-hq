@@ -194,3 +194,34 @@ test("AI Manager orchestration is provider-gated, bounded, validated, and create
   assert.match(source, /response_format: \{ type: "json_object" \}/);
   assert.match(source, /reasoning_format: "hidden"/);
 });
+
+
+test("Groq GPT-OSS request uses documented strict JSON schema and avoids unsupported reasoning_format", async () => {
+  const { buildGroqChatRequest } = await import("../src/index.js");
+  const body = buildGroqChatRequest({
+    agent_name: "AI Manager",
+    role: "Orchestrator",
+    description: "Create a plan",
+    agent_instructions: "JSON only",
+    workspace: "PRB",
+    instruction: "Plan marketing campaign",
+    output_format: "json"
+  });
+  assert.equal(body.model, "openai/gpt-oss-20b");
+  assert.equal(body.max_completion_tokens, 1200);
+  assert.equal(body.response_format.type, "json_schema");
+  assert.equal(body.response_format.json_schema.strict, true);
+  assert.deepEqual(body.response_format.json_schema.schema.required, ["steps"]);
+  assert.equal(body.response_format.json_schema.schema.properties.steps.minItems, 2);
+  assert.equal(body.response_format.json_schema.schema.properties.steps.maxItems, 5);
+  assert.ok(!("reasoning_format" in body));
+  assert.ok(!("max_tokens" in body));
+});
+
+test("free Groq endpoint must match the exact official chat completions path", async () => {
+  const { freeProviderConfigurationError } = await import("../src/index.js");
+  const base = { AI_PROVIDER: "groq-compatible", AI_MODEL: "openai/gpt-oss-20b", AI_API_MODE: "chat_completions" };
+  assert.equal(freeProviderConfigurationError({...base, AI_API_URL: "https://api.groq.com/openai/v1/chat/completions"}), null);
+  assert.match(freeProviderConfigurationError({...base, AI_API_URL: "https://api.groq.com/other"}), /endpoint chat completions resmi Groq/);
+  assert.match(freeProviderConfigurationError({...base, AI_API_URL: "https://api.groq.com/openai/v1/chat/completions?x=1"}), /endpoint chat completions resmi Groq/);
+});
