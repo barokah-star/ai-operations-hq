@@ -407,10 +407,10 @@ export function chooseAgent(workspace, instruction) {
 
 
 async function orchestrateTask(env, chatId, short) {
-  if (!env.AI_API_KEY || !env.AI_MODEL || (env.AI_EXECUTION_MODE || "disabled").toLowerCase() !== "free") {
-    return "AI Manager belum dapat menyusun rencana: eksekusi AI mode gratis belum dikonfigurasi dan diaktifkan. Tidak ada API dipanggil.";
-  }
-  const blocked = freeProviderConfigurationError(env);
+  if (!env.AI_API_KEY || !env.AI_MODEL) return "AI Manager belum dikonfigurasi. Tidak ada API dipanggil.";
+  const executionMode = (env.AI_EXECUTION_MODE || "disabled").toLowerCase();
+  if (executionMode !== "free" && executionMode !== "paid") return "AI Manager belum aktif. Eksekusi AI masih OFF dan tidak ada API dipanggil.";
+  const blocked = executionMode === "free" ? freeProviderConfigurationError(env) : paidProviderConfigurationError(env);
   if (blocked) return blocked;
   const rows = await env.DB.prepare(
     "SELECT id, workspace, title, instruction, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
@@ -430,6 +430,10 @@ async function orchestrateTask(env, chatId, short) {
     agent_instructions: "Return JSON only. Do not invent facts. Keep steps sequential and within workspace scope.",
     output_format: "json"
   };
+  if (executionMode === "paid" && String(env.AI_PROVIDER || "").toLowerCase() === "openai") {
+    const blocked = await openAIBudgetPreflight(env, planTask);
+    if (blocked) return blocked;
+  }
   let output;
   try { output = await callAIProvider(env, planTask); }
   catch (error) { return "AI Manager gagal menyusun rencana: " + String(error?.message || error).slice(0, 500) + ". Belum ada sub-tugas dibuat."; }
@@ -481,28 +485,63 @@ export function freeProviderConfigurationError(env) {
   const provider = String(env.AI_PROVIDER || "").toLowerCase();
   const mode = String(env.AI_API_MODE || "chat_completions").toLowerCase();
   const rawUrl = String(env.AI_API_URL || "");
-  const allowedHosts = { "groq-compatible": new Set(["api.groq.com"]) };
-  if (!allowedHosts[provider]) {
-    return "COST CONTROLLER: mode gratis saat ini hanya mengizinkan Groq Free yang diverifikasi. Provider belum diizinkan; tidak ada API dipanggil.";
-  }
-  if (String(env.AI_MODEL || "") !== "openai/gpt-oss-20b") {
-    return "COST CONTROLLER: model gratis yang diizinkan saat ini hanya openai/gpt-oss-20b. Tidak ada API dipanggil.";
-  }
-  if (mode !== "chat_completions") {
-    return "COST CONTROLLER: mode gratis hanya mengizinkan chat_completions. Tidak ada API dipanggil.";
-  }
-  if (!rawUrl) {
-    return "COST CONTROLLER: endpoint HTTPS provider gratis belum dikonfigurasi. Tidak ada API dipanggil.";
+  if (provider !== "groq-compatible" || String(env.AI_MODEL || "") !== "openai/gpt-oss-20b" || mode !== "chat_completions") {
+    return "COST CONTROLLER: mode gratis hanya mengizinkan Groq Free dengan openai/gpt-oss-20b. Tidak ada API dipanggil.";
   }
   let endpoint;
   try { endpoint = new URL(rawUrl); } catch {
-    return "COST CONTROLLER: URL endpoint provider tidak valid. Tidak ada API dipanggil.";
+    return "COST CONTROLLER: URL endpoint Groq tidak valid. Tidak ada API dipanggil.";
   }
-  if (endpoint.protocol !== "https:" || !allowedHosts[provider].has(endpoint.hostname) ||
+  if (endpoint.protocol !== "https:" || endpoint.hostname !== "api.groq.com" ||
       endpoint.pathname !== "/openai/v1/chat/completions" || endpoint.search || endpoint.hash ||
       endpoint.username || endpoint.password) {
-    return "COST CONTROLLER: mode gratis hanya mengizinkan endpoint chat completions resmi Groq melalui HTTPS tanpa parameter tambahan. Tidak ada API dipanggil.";
+    return "COST CONTROLLER: endpoint mode gratis harus URL resmi Groq HTTPS tanpa parameter tambahan. Tidak ada API dipanggil.";
   }
+  return null;
+}
+
+export function paidProviderConfigurationError(env) {
+  const provider = String(env.AI_PROVIDER || "").toLowerCase();
+  const mode = String(env.AI_API_MODE || "").toLowerCase();
+  const model = String(env.AI_MODEL || "");
+  const rawUrl = String(env.AI_API_URL || "");
+  if (provider !== "openai") return "COST CONTROLLER: mode berbayar tahap awal hanya mengizinkan OpenAI.";
+  if (model !== "gpt-6-luna") return "COST CONTROLLER: model OpenAI tahap awal hanya mengizinkan gpt-6-luna agar tarif dapat dihitung.";
+  if (mode !== "responses") return "COST CONTROLLER: OpenAI harus menggunakan Responses API.";
+  let endpoint;
+  try { endpoint = new URL(rawUrl || "https://api.openai.com/v1/responses"); } catch {
+    return "COST CONTROLLER: URL OpenAI tidak valid.";
+  }
+  if (endpoint.protocol !== "https:" || endpoint.hostname !== "api.openai.com" ||
+      endpoint.pathname !== "/v1/responses" || endpoint.search || endpoint.hash ||
+      endpoint.username || endpoint.password) {
+    return "COST CONTROLLER: endpoint harus https://api.openai.com/v1/responses.";
+  }
+  return null;
+}
+
+const OPENAI_RATES_USD_PER_MILLION = { "gpt-6-luna": { input: 0.10, output: 0.50 } };
+
+export function estimateOpenAICostUsd(model, inputTokens, outputTokens) {
+  const rate = OPENAI_RATES_USD_PER_MILLION[model];
+  if (!rate || !Number.isFinite(Number(inputTokens)) || !Number.isFinite(Number(outputTokens))) return null;
+  return (Number(inputTokens) * rate.input + Number(outputTokens) * rate.output) / 1_000_000;
+}
+
+function estimateTaskTokens(task) {
+  const system = [task.agent_name, task.role, task.description, task.agent_instructions || ""].join(" ");
+  const user = [task.workspace, task.instruction].join(" ");
+  return Math.ceil((system.length + user.length) / 4);
+}
+
+async function openAIBudgetPreflight(env, task) {
+  const policy = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
+  const budget = Number(policy?.monthly_budget_usd || 0);
+  if (!policy?.paid_execution_enabled || budget <= 0) return "COST CONTROLLER: OpenAI diblokir. Persetujuan berbayar dan budget positif belum diaktifkan.";
+  const used = await env.DB.prepare("SELECT COALESCE(SUM(estimated_cost_usd),0) AS cost FROM provider_usage WHERE provider='openai' AND created_at >= strftime('%Y-%m-01T00:00:00Z','now')").first();
+  const reserve = estimateOpenAICostUsd(env.AI_MODEL, estimateTaskTokens(task), 1200);
+  if (reserve === null) return "COST CONTROLLER: tarif model tidak diketahui. Eksekusi diblokir.";
+  if (Number(used?.cost || 0) + reserve > budget) return "COST CONTROLLER: eksekusi diblokir. Estimasi biaya request akan melewati budget bulanan OpenAI. Tidak ada API dipanggil.";
   return null;
 }
 
@@ -625,6 +664,9 @@ async function executeTask(env, chatId, short) {
   if (executionMode === "free") {
     const blocked = freeProviderConfigurationError(env);
     if (blocked) return blocked;
+  } else if (executionMode === "paid") {
+    const blocked = paidProviderConfigurationError(env);
+    if (blocked) return blocked;
   }
   const matches = await env.DB.prepare(
     "SELECT t.id, t.workspace, t.title, t.instruction, t.status, t.assigned_agent_id, a.name AS agent_name, a.role, a.description, a.instructions AS agent_instructions FROM tasks t LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE t.owner_chat_id = ? AND t.id LIKE ? LIMIT 2"
@@ -635,6 +677,10 @@ async function executeTask(env, chatId, short) {
   const task = matches.results[0];
   if (!["READY", "REVISION"].includes(task.status) || !task.assigned_agent_id) {
     return "Tugas belum siap dieksekusi. Jalankan /dispatch <id> terlebih dahulu.";
+  }
+  if (executionMode === "paid" && provider === "openai") {
+    const blocked = await openAIBudgetPreflight(env, task);
+    if (blocked) return blocked;
   }
 
   const runId = crypto.randomUUID();
@@ -655,9 +701,12 @@ async function executeTask(env, chatId, short) {
     await env.DB.prepare(
       "UPDATE task_runs SET status = 'SUCCEEDED', result = ?, input_tokens = ?, output_tokens = ?, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
     ).bind(output.result, output.inputTokens, output.outputTokens, runId).run();
+    const estimatedCost = output.provider === "openai"
+      ? estimateOpenAICostUsd(output.model, output.inputTokens, output.outputTokens)
+      : null;
     await env.DB.prepare(
-      "INSERT INTO provider_usage (id, task_id, run_id, workspace, provider, model, input_tokens, output_tokens, estimated_cost_usd, usage_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'RECORDED')"
-    ).bind(crypto.randomUUID(), task.id, runId, task.workspace, output.provider, output.model, output.inputTokens, output.outputTokens).run();
+      "INSERT INTO provider_usage (id, task_id, run_id, workspace, provider, model, input_tokens, output_tokens, estimated_cost_usd, usage_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECORDED')"
+    ).bind(crypto.randomUUID(), task.id, runId, task.workspace, output.provider, output.model, output.inputTokens, output.outputTokens, estimatedCost).run();
     await env.DB.prepare(
       "UPDATE tasks SET status = 'WAITING_INPUT', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
     ).bind(task.id).run();
@@ -701,7 +750,7 @@ async function providerStatus(env) {
     `Model: ${model}`,
     `API mode: ${mode}`,
     `Credentials: ${configured ? "TERKONFIGURASI" : "BELUM TERKONFIGURASI"}`,
-    "Eksekusi tetap OFF secara default. Mode gratis hanya menerima endpoint Gemini/Groq yang diizinkan; mode berbayar memerlukan kebijakan budget dan persetujuan terpisah.",
+    "OpenAI Responses API tersedia pada mode berbayar dengan model gpt-6-luna; eksekusi tetap OFF sampai Owner mengaktifkan mode dan cost_policy.",
   ].join("\n");
 }
 
