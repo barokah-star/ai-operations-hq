@@ -223,3 +223,28 @@ test("free Groq endpoint must match the exact official chat completions path", a
   assert.match(freeProviderConfigurationError({...base, AI_API_URL: "https://api.groq.com/other"}), /endpoint chat completions resmi Groq/);
   assert.match(freeProviderConfigurationError({...base, AI_API_URL: "https://api.groq.com/openai/v1/chat/completions?x=1"}), /endpoint chat completions resmi Groq/);
 });
+
+
+test("paid OpenAI mode is restricted to the approved Responses endpoint and priced model", async () => {
+  const { paidProviderConfigurationError, estimateOpenAICostUsd } = await import("../src/index.js");
+  const base = {
+    AI_PROVIDER: "openai",
+    AI_MODEL: "gpt-6-luna",
+    AI_API_MODE: "responses",
+    AI_API_URL: "https://api.openai.com/v1/responses",
+  };
+  assert.equal(paidProviderConfigurationError(base), null);
+  assert.match(paidProviderConfigurationError({...base, AI_PROVIDER: "groq-compatible"}), /hanya mengizinkan OpenAI/);
+  assert.match(paidProviderConfigurationError({...base, AI_MODEL: "gpt-6-sol"}), /hanya mengizinkan gpt-6-luna/);
+  assert.match(paidProviderConfigurationError({...base, AI_API_URL: "https://example.com/v1/responses"}), /endpoint harus/);
+  assert.equal(estimateOpenAICostUsd("gpt-6-luna", 1000000, 1000000), 0.6);
+  assert.equal(estimateOpenAICostUsd("unpriced-model", 100, 100), null);
+});
+
+test("OpenAI remains disabled until explicit paid execution and positive D1 budget approval", () => {
+  assert.match(source, /AI_EXECUTION_MODE \|\| "disabled"/);
+  assert.match(source, /paid_execution_enabled/);
+  assert.match(source, /monthly_budget_usd/);
+  assert.match(source, /openAIBudgetPreflight/);
+  assert.match(source, /Tidak ada API dipanggil/);
+});
