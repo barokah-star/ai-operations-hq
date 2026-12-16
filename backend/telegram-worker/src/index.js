@@ -437,11 +437,11 @@ async function orchestrateTask(env, chatId, short) {
   try { parsed = JSON.parse(output.result); } catch { return "AI Manager mengembalikan format bukan JSON valid. Tidak ada sub-tugas dibuat."; }
   const steps = parsed?.steps;
   const allowed = new Set(["research-analyst","platform-engineer","prb-operations","prb-marketing","prb-product-growth","prb-customer-insight","shared-finance","nara-script","nara-production","nara-distribution"]);
-  const workspaceAllowed = parent.workspace === "PRB" ? new Set(["research-analyst","prb-operations","prb-marketing","prb-product-growth","prb-customer-insight","shared-finance"]) : parent.workspace === "NARA" ? new Set(["research-analyst","nara-script","nara-production","nara-distribution","shared-finance"]) : allowed;
-  if (steps.some(step => !workspaceAllowed.has(step.specialist))) return "Rencana melanggar batas spesialisasi workspace. Tidak ada sub-tugas dibuat.";
   if (!Array.isArray(steps) || steps.length < 2 || steps.length > 5 || steps.some(s => !s || typeof s.title !== "string" || !s.title.trim() || s.title.length > 120 || typeof s.instruction !== "string" || !s.instruction.trim() || s.instruction.length > 1800 || !allowed.has(s.specialist) || !Array.isArray(s.acceptance_criteria) || s.acceptance_criteria.length < 1 || s.acceptance_criteria.length > 5 || s.acceptance_criteria.some(c => typeof c !== "string" || !c.trim() || c.length > 250))) {
     return "Rencana AI Manager tidak lolos validasi struktur, spesialisasi, atau kriteria. Tidak ada sub-tugas dibuat.";
   }
+  const workspaceAllowed = parent.workspace === "PRB" ? new Set(["research-analyst","prb-operations","prb-marketing","prb-product-growth","prb-customer-insight","shared-finance"]) : parent.workspace === "NARA" ? new Set(["research-analyst","nara-script","nara-production","nara-distribution","shared-finance"]) : allowed;
+  if (steps.some(step => !workspaceAllowed.has(step.specialist))) return "Rencana melanggar batas spesialisasi workspace. Tidak ada sub-tugas dibuat.";
   const statements = steps.map((step, index) => {
     const id = crypto.randomUUID();
     const title = step.title.trim();
@@ -498,10 +498,56 @@ export function freeProviderConfigurationError(env) {
   try { endpoint = new URL(rawUrl); } catch {
     return "COST CONTROLLER: URL endpoint provider tidak valid. Tidak ada API dipanggil.";
   }
-  if (endpoint.protocol !== "https:" || !allowedHosts[provider].has(endpoint.hostname)) {
-    return "COST CONTROLLER: endpoint tidak cocok dengan host resmi provider yang diizinkan untuk mode gratis. Tidak ada API dipanggil.";
+  if (endpoint.protocol !== "https:" || !allowedHosts[provider].has(endpoint.hostname) ||
+      endpoint.pathname !== "/openai/v1/chat/completions" || endpoint.search || endpoint.hash ||
+      endpoint.username || endpoint.password) {
+    return "COST CONTROLLER: mode gratis hanya mengizinkan endpoint chat completions resmi Groq melalui HTTPS tanpa parameter tambahan. Tidak ada API dipanggil.";
   }
   return null;
+}
+
+export function buildGroqChatRequest(task, model = "openai/gpt-oss-20b") {
+  const system = `You are ${task.agent_name}, role: ${task.role}. ${task.description} Role instructions: ${task.agent_instructions || "Follow the task acceptance criteria and stay within your role."} Work only on the requested task. Be accurate, state assumptions, do not claim to have changed external systems or files. Provide a useful deliverable and next steps. You have no external tools in this run.`;
+  const user = `Workspace: ${task.workspace}\nTask: ${task.instruction}`;
+  const body = {
+    model,
+    messages: [{ role: "user", content: system + "\n\n" + user }],
+    max_completion_tokens: 1200,
+    temperature: 0.5,
+  };
+  if (task.output_format === "json") {
+    body.response_format = {
+      type: "json_schema",
+      json_schema: {
+        name: "ai_manager_task_plan",
+        strict: true,
+        schema: {
+          type: "object",
+          properties: {
+            steps: {
+              type: "array",
+              minItems: 2,
+              maxItems: 5,
+              items: {
+                type: "object",
+                properties: {
+                  title: { type: "string" },
+                  instruction: { type: "string" },
+                  specialist: { type: "string", enum: ["research-analyst", "platform-engineer", "prb-operations", "prb-marketing", "prb-product-growth", "prb-customer-insight", "shared-finance", "nara-script", "nara-production", "nara-distribution"] },
+                  acceptance_criteria: { type: "array", minItems: 1, maxItems: 5, items: { type: "string" } }
+                },
+                required: ["title", "instruction", "specialist", "acceptance_criteria"],
+                additionalProperties: false
+              }
+            }
+          },
+          required: ["steps"],
+          additionalProperties: false
+        }
+      }
+    };
+  }
+  return body;
 }
 
 async function callAIProvider(env, task) {
@@ -523,15 +569,14 @@ async function callAIProvider(env, task) {
         max_output_tokens: 1200,
         store: false,
       }
-    : {
-        model,
-        messages: provider === "groq-compatible"
-          ? [{ role: "user", content: system + "\n\n" + user }]
-          : [{ role: "system", content: system }, { role: "user", content: user }],
-        max_completion_tokens: 1200,
-        temperature: 0.5,
-        ...(task.output_format === "json" ? { response_format: { type: "json_object" }, reasoning_format: "hidden" } : {}),
-      };
+    : provider === "groq-compatible"
+      ? buildGroqChatRequest(task, model)
+      : {
+          model,
+          messages: [{ role: "system", content: system }, { role: "user", content: user }],
+          max_completion_tokens: 1200,
+          temperature: 0.5,
+        };
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 45000);
