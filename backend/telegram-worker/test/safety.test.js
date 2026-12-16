@@ -210,8 +210,8 @@ test("Groq GPT-OSS request uses documented strict JSON schema and avoids unsuppo
   assert.equal(body.response_format.type, "json_schema");
   assert.equal(body.response_format.json_schema.strict, true);
   assert.deepEqual(body.response_format.json_schema.schema.required, ["steps"]);
-  assert.equal(body.response_format.json_schema.schema.properties.steps.minItems, 2);
-  assert.equal(body.response_format.json_schema.schema.properties.steps.maxItems, 5);
+  assert.ok(!("minItems" in body.response_format.json_schema.schema.properties.steps));
+  assert.match(source, /steps\.length < 2 \|\| steps\.length > 5/);
   assert.ok(!("reasoning_format" in body));
   assert.ok(!("max_tokens" in body));
 });
