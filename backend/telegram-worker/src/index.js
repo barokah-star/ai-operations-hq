@@ -526,8 +526,6 @@ export function buildGroqChatRequest(task, model = "openai/gpt-oss-20b") {
           properties: {
             steps: {
               type: "array",
-              minItems: 2,
-              maxItems: 5,
               items: {
                 type: "object",
                 properties: {
