@@ -240,6 +240,19 @@ test("paid OpenAI mode is restricted to the approved Responses endpoint and pric
   assert.match(paidProviderConfigurationError({...base, AI_API_URL: "https://example.com/v1/responses"}), /endpoint harus/);
   assert.equal(estimateOpenAICostUsd("gpt-6-luna", 1000000, 1000000), 0.6);
   assert.equal(estimateOpenAICostUsd("unpriced-model", 100, 100), null);
+  assert.equal(estimateOpenAICostUsd("gpt-6-luna", null, 100), null);
+  assert.equal(estimateOpenAICostUsd("gpt-6-luna", 100, undefined), null);
+  assert.equal(estimateOpenAICostUsd("gpt-6-luna", -1, 100), null);
+});
+
+test("OpenAI budget preflight reads provider only after declaration and rejects missing token estimates", () => {
+  const start = source.indexOf("async function executeTask");
+  const end = source.indexOf("async function", start + 20);
+  const fn = source.slice(start, end);
+  const providerDeclaration = fn.indexOf('const provider = (env.AI_PROVIDER || "unconfigured").toLowerCase()');
+  const providerUse = fn.indexOf('executionMode === "paid" && provider === "openai"');
+  assert.ok(providerDeclaration >= 0 && providerUse > providerDeclaration);
+  assert.match(source, /inputTokens === null \|\| inputTokens === undefined/);
 });
 
 test("OpenAI remains disabled until explicit paid execution and positive D1 budget approval", () => {
