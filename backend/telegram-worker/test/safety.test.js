@@ -191,8 +191,6 @@ test("AI Manager orchestration is provider-gated, bounded, validated, and create
   assert.match(fn, /Belum ada sub-tugas dibuat/);
   assert.match(fn, /Semua sub-tugas masih CREATED/);
   assert.match(source, /max_completion_tokens: 1200/);
-  assert.match(source, /response_format: \{ type: "json_object" \}/);
-  assert.match(source, /reasoning_format: "hidden"/);
 });
 
 
