@@ -67,7 +67,7 @@ test("GitHub draft writer is restricted to workspace paths and draft PRs", async
   assert.doesNotMatch(helper, /force=true|deleteRef|mergePullRequest/);
 });
 
-test("free execution accepts only HTTPS Gemini and Groq provider hosts", async () => {
+test("free execution accepts only the approved Groq Free model and exact endpoint", async () => {
   const { freeProviderConfigurationError } = await import("../src/index.js");
   const base = {
     AI_API_KEY: "test-key",
@@ -102,7 +102,7 @@ test("free execution accepts only HTTPS Gemini and Groq provider hosts", async (
     AI_PROVIDER: "groq-compatible",
     AI_MODEL: "openai/gpt-oss-20b",
     AI_API_URL: "http://api.groq.com/openai/v1/chat/completions",
-  }), /host resmi provider/);
+  }), /endpoint chat completions resmi Groq/);
   assert.match(freeProviderConfigurationError({
     ...base,
     AI_PROVIDER: "groq-compatible",
