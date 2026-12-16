@@ -492,7 +492,7 @@ export function freeProviderConfigurationError(env) {
   const mode = String(env.AI_API_MODE || "chat_completions").toLowerCase();
   const rawUrl = String(env.AI_API_URL || "");
   if (provider !== "groq-compatible" || String(env.AI_MODEL || "") !== "openai/gpt-oss-20b" || mode !== "chat_completions") {
-    return "COST CONTROLLER: mode gratis hanya mengizinkan Groq Free dengan openai/gpt-oss-20b. Tidak ada API dipanggil.";
+    return "COST CONTROLLER: mode gratis hanya mengizinkan Groq Free; model yang diizinkan hanya openai/gpt-oss-20b. Tidak ada API dipanggil.";
   }
   let endpoint;
   try { endpoint = new URL(rawUrl); } catch {
@@ -501,7 +501,7 @@ export function freeProviderConfigurationError(env) {
   if (endpoint.protocol !== "https:" || endpoint.hostname !== "api.groq.com" ||
       endpoint.pathname !== "/openai/v1/chat/completions" || endpoint.search || endpoint.hash ||
       endpoint.username || endpoint.password) {
-    return "COST CONTROLLER: endpoint mode gratis harus URL resmi Groq HTTPS tanpa parameter tambahan. Tidak ada API dipanggil.";
+    return "COST CONTROLLER: mode gratis hanya mengizinkan endpoint chat completions resmi Groq melalui HTTPS tanpa parameter tambahan. Tidak ada API dipanggil.";
   }
   return null;
 }
