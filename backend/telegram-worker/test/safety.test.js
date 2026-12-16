@@ -260,5 +260,7 @@ test("OpenAI remains disabled until explicit paid execution and positive D1 budg
   assert.match(source, /paid_execution_enabled/);
   assert.match(source, /monthly_budget_usd/);
   assert.match(source, /openAIBudgetPreflight/);
+  assert.match(source, /unpriced_calls/);
+  assert.match(source, /request OpenAI sebelumnya tanpa token terukur/);
   assert.match(source, /Tidak ada API dipanggil/);
 });
