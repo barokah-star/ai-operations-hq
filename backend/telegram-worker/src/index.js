@@ -546,9 +546,10 @@ async function openAIBudgetPreflight(env, task) {
   const policy = await env.DB.prepare("SELECT paid_execution_enabled, monthly_budget_usd FROM cost_policy WHERE id=1").first();
   const budget = Number(policy?.monthly_budget_usd || 0);
   if (!policy?.paid_execution_enabled || budget <= 0) return "COST CONTROLLER: OpenAI diblokir. Persetujuan berbayar dan budget positif belum diaktifkan.";
-  const used = await env.DB.prepare("SELECT COALESCE(SUM(estimated_cost_usd),0) AS cost FROM provider_usage WHERE provider='openai' AND created_at >= strftime('%Y-%m-01T00:00:00Z','now')").first();
+  const used = await env.DB.prepare("SELECT COUNT(*) AS calls, SUM(CASE WHEN estimated_cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced_calls, COALESCE(SUM(estimated_cost_usd),0) AS cost FROM provider_usage WHERE provider='openai' AND created_at >= strftime('%Y-%m-01T00:00:00Z','now')").first();
   const reserve = estimateOpenAICostUsd(env.AI_MODEL, estimateTaskTokens(task), 1200);
   if (reserve === null) return "COST CONTROLLER: estimasi biaya tidak tersedia. Eksekusi diblokir.";
+  if (Number(used?.unpriced_calls || 0) > 0) return "COST CONTROLLER: ada request OpenAI sebelumnya tanpa token terukur. Eksekusi baru diblokir sampai biaya diverifikasi.";
   if (Number(used?.cost || 0) + reserve > budget) return "COST CONTROLLER: eksekusi diblokir. Estimasi biaya request akan melewati budget bulanan OpenAI. Tidak ada API dipanggil.";
   return null;
 }
