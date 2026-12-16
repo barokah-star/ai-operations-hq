@@ -492,7 +492,7 @@ export function freeProviderConfigurationError(env) {
   const mode = String(env.AI_API_MODE || "chat_completions").toLowerCase();
   const rawUrl = String(env.AI_API_URL || "");
   if (provider !== "groq-compatible" || String(env.AI_MODEL || "") !== "openai/gpt-oss-20b" || mode !== "chat_completions") {
-    return "COST CONTROLLER: mode gratis hanya mengizinkan Groq Free; API hanya chat_completions; model hanya openai/gpt-oss-20b. Tidak ada API dipanggil.";
+    return "COST CONTROLLER: mode gratis hanya mengizinkan Groq Free; hanya mengizinkan chat_completions; hanya openai/gpt-oss-20b yang diizinkan. Tidak ada API dipanggil.";
   }
   let endpoint;
   try { endpoint = new URL(rawUrl); } catch {
