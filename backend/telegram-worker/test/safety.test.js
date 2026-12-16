@@ -183,7 +183,8 @@ test("AI Manager orchestration is provider-gated, bounded, validated, and create
   const end = source.indexOf("async function dispatchTask", start);
   assert.ok(start >= 0 && end > start, "orchestrator function must exist");
   const fn = source.slice(start, end);
-  assert.match(fn, /AI_EXECUTION_MODE.*free/);
+  assert.match(fn, /executionMode !== "free" && executionMode !== "paid"/);
+  assert.match(fn, /paidProviderConfigurationError/);
   assert.match(fn, /steps\.length < 2 \|\| steps\.length > 5/);
   assert.match(fn, /acceptance_criteria/);
   assert.match(fn, /AI_MANAGER_PLAN/);
