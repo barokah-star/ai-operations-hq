@@ -30,6 +30,20 @@ CREATE TABLE IF NOT EXISTS skill_versions (
   UNIQUE (skill_id, id)
 );
 
+-- Keep version content immutable; only lifecycle status may change.
+CREATE TRIGGER IF NOT EXISTS trg_skill_versions_content_immutable
+BEFORE UPDATE OF skill_id, version, instructions, input_schema_json, output_schema_json, changelog, created_at
+ON skill_versions
+BEGIN
+  SELECT RAISE(ABORT, 'skill version content is immutable; create a new version');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_skill_versions_no_delete
+BEFORE DELETE ON skill_versions
+BEGIN
+  SELECT RAISE(ABORT, 'skill versions cannot be deleted');
+END;
+
 CREATE TABLE IF NOT EXISTS agent_skill_assignments (
   id TEXT PRIMARY KEY,
   agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
