@@ -289,6 +289,8 @@ test("Skills Engine schema contains its four core tables", async () => {
     assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS " + table), "missing table " + table);
   }
   assert.ok(migration.includes("UNIQUE (skill_id, version)"));
+  assert.ok(migration.includes("trg_skill_versions_content_immutable"));
+  assert.ok(migration.includes("trg_skill_versions_no_delete"));
   assert.ok(migration.includes("FOREIGN KEY (skill_id, skill_version_id)"));
   assert.ok(migration.includes("REFERENCES agents(id)"));
   assert.ok(migration.includes("REFERENCES tasks(id)"));
