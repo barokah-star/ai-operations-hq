@@ -281,3 +281,46 @@ test("canonical specialist-to-character assignments are restored by migration 00
     assert.match(update, new RegExp("character_name = '" + characterName + "'"));
   }
 });
+
+
+test("Skills Engine schema contains its four core tables", async () => {
+  const migration = await readFile(new URL("../migrations/0014_skills_engine_foundation.sql", import.meta.url), "utf8");
+  for (const table of ["skills", "skill_versions", "agent_skill_assignments", "skill_execution_records"]) {
+    assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS " + table), "missing table " + table);
+  }
+  assert.ok(migration.includes("UNIQUE (skill_id, version)"));
+  assert.ok(migration.includes("FOREIGN KEY (skill_id, skill_version_id)"));
+  assert.ok(migration.includes("REFERENCES agents(id)"));
+  assert.ok(migration.includes("REFERENCES tasks(id)"));
+});
+
+test("Skills Engine seeds skill versions and specialist assignments", async () => {
+  const migration = await readFile(new URL("../migrations/0014_skills_engine_foundation.sql", import.meta.url), "utf8");
+  const expected = [
+    ["research-analyst", "skill-research-analysis"],
+    ["research-analyst", "skill-fact-checking"],
+    ["nara-script", "skill-creative-writing"],
+    ["prb-marketing", "skill-marketing-campaign"],
+    ["nara-production", "skill-storyboard-planning"],
+    ["nara-distribution", "skill-distribution-analytics"],
+    ["prb-operations", "skill-operations-design"],
+    ["shared-finance", "skill-financial-analysis"],
+    ["prb-product-growth", "skill-product-research"],
+    ["hq-orchestrator", "skill-task-planning"],
+    ["platform-engineer", "skill-technical-analysis"]
+  ];
+  for (const [agentId, skillId] of expected) {
+    assert.ok(migration.includes("'" + agentId + "', '" + skillId + "'"), "missing assignment " + agentId);
+  }
+  assert.ok(migration.includes("INSERT OR IGNORE INTO skills"));
+  assert.ok(migration.includes("INSERT OR IGNORE INTO skill_versions"));
+  assert.ok(migration.includes("INSERT OR IGNORE INTO agent_skill_assignments"));
+});
+
+test("Skills Engine records are bounded and keep a provider-neutral metadata layer", async () => {
+  const migration = await readFile(new URL("../migrations/0014_skills_engine_foundation.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("length(input_summary) <= 2000"));
+  assert.ok(migration.includes("length(output_summary) <= 4000"));
+  assert.ok(migration.includes("length(error_message) <= 2000"));
+  assert.ok(migration.includes("This migration creates metadata only"));
+});
