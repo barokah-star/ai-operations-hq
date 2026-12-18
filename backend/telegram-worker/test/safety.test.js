@@ -385,6 +385,10 @@ test("Workflow Engine foundation adds explicit runs, membership, dependencies, a
   assert.ok(migration.includes("trg_workflow_run_tasks_validate_membership"));
   assert.ok(migration.includes("trg_task_dependencies_validate_graph"));
   assert.ok(migration.includes("WITH RECURSIVE reachable"));
+  assert.ok(migration.includes("legacy-workflow-"));
+  assert.ok(migration.includes("ROW_NUMBER() OVER"));
+  assert.ok(migration.includes("LAG(t.id)"));
+  assert.ok(migration.includes("Imported from existing AI Manager plan"));
 });
 
 test("Workflow Engine protects workspace isolation and dependency integrity", async () => {
