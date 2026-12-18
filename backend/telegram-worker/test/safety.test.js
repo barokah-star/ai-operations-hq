@@ -264,3 +264,19 @@ test("OpenAI remains disabled until explicit paid execution and positive D1 budg
   assert.match(source, /request OpenAI sebelumnya tanpa token terukur/);
   assert.match(source, /Tidak ada API dipanggil/);
 });
+
+
+test("canonical specialist-to-character assignments are restored by migration 0013", async () => {
+  const migration = await readFile(new URL("../migrations/0013_canonical_specialist_character_mapping.sql", import.meta.url), "utf8");
+  const expected = [
+    ["nara-production", "kaito", "Kaito"],
+    ["prb-marketing", "luna", "Luna"],
+    ["nara-distribution", "mira", "Mira"],
+    ["prb-product-growth", "raka", "Raka"]
+  ];
+  for (const [agentId, characterId, characterName] of expected) {
+    assert.ok(migration.includes("character_id = '" + characterId + "'"), "missing canonical character id for " + agentId);
+    assert.ok(migration.includes("character_name = '" + characterName + "'"), "missing canonical character name for " + agentId);
+    assert.ok(migration.includes("WHERE id = '" + agentId + "'"), "missing canonical agent mapping for " + agentId);
+  }
+});
