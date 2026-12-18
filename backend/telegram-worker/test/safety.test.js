@@ -326,3 +326,48 @@ test("Skills Engine records are bounded and keep a provider-neutral metadata lay
   assert.ok(migration.includes("length(error_message) <= 2000"));
   assert.ok(migration.includes("This migration creates metadata only"));
 });
+
+
+test("Memory Engine creates isolated records, immutable versions, and an audit ledger", async () => {
+  const migration = await readFile(new URL("../migrations/0015_memory_engine_foundation.sql", import.meta.url), "utf8");
+  for (const table of ["memory_records", "memory_versions", "memory_events"]) {
+    assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS " + table), "missing table " + table);
+  }
+  assert.ok(migration.includes("idx_memory_versions_one_active"));
+  assert.ok(migration.includes("trg_memory_versions_content_immutable"));
+  assert.ok(migration.includes("trg_memory_versions_no_delete"));
+  assert.ok(migration.includes("trg_memory_events_no_update"));
+  assert.ok(migration.includes("trg_memory_events_no_delete"));
+});
+
+test("Memory Engine enforces workspace boundaries and Owner-only private memory", async () => {
+  const migration = await readFile(new URL("../migrations/0015_memory_engine_foundation.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("workspace IN ('HQ', 'PRB', 'NARA')"));
+  assert.ok(migration.includes("access_scope IN ('OWNER_ONLY', 'HQ_SHARED', 'WORKSPACE_ONLY')"));
+  assert.ok(migration.includes("(workspace = 'HQ' AND access_scope IN ('OWNER_ONLY', 'HQ_SHARED'))"));
+  assert.ok(migration.includes("(workspace IN ('PRB', 'NARA') AND access_scope IN ('OWNER_ONLY', 'WORKSPACE_ONLY'))"));
+  assert.ok(migration.includes("trg_memory_records_scope_immutable"));
+  assert.ok(migration.includes("status TEXT NOT NULL DEFAULT 'PROPOSED'"));
+  assert.ok(migration.includes("reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL"));
+});
+
+test("Memory Engine preserves provenance, confidence, retention, and review history", async () => {
+  const migration = await readFile(new URL("../migrations/0015_memory_engine_foundation.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("source_task_id TEXT REFERENCES tasks(id)"));
+  assert.ok(migration.includes("source_agent_id TEXT REFERENCES agents(id)"));
+  assert.ok(migration.includes("confidence REAL NOT NULL DEFAULT 1.0"));
+  assert.ok(migration.includes("retention_policy TEXT NOT NULL DEFAULT 'UNTIL_REPLACED'"));
+  assert.ok(migration.includes("details_json TEXT NOT NULL DEFAULT '{}'"));
+  assert.ok(migration.includes("memory_events"));
+});
+
+test("Memory Engine migration does not seed private data or activate retrieval infrastructure", async () => {
+  const migration = await readFile(new URL("../migrations/0015_memory_engine_foundation.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(migration, /INSERT INTO memory_records/i);
+  assert.doesNotMatch(migration, /CREATE VIRTUAL TABLE/i);
+  assert.doesNotMatch(migration, /embedding|vector|https?:\\/\\//i);
+  const spec = await readFile(new URL("../../../workspaces/ai-virtual-office/docs/MEMORY_ENGINE_SPEC.md", import.meta.url), "utf8");
+  assert.match(spec, /PRB.*Nara Quiet knowledge separated/);
+  assert.match(spec, /OWNER_ONLY/);
+  assert.match(spec, /No automatic memory writes/);
+});
