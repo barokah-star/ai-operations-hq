@@ -6,6 +6,7 @@ on:
       - "backend/telegram-worker/**"
       - "workspaces/ai-virtual-office/docs/WORKFLOW_ORCHESTRATION_SPEC.md"
       - "workspaces/ai-virtual-office/docs/SCHEDULER_SPEC.md"
+      - "workspaces/ai-virtual-office/docs/RUNTIME_TOOL_REGISTRY_SPEC.md"
       - ".github/workflows/test-worker.yml"
   push:
     branches: [main]
@@ -36,3 +37,5 @@ jobs:
         run: python test/workflow_migration_test.py
       - name: Validate scheduler migration with SQLite
         run: python test/scheduler_migration_test.py
+      - name: Validate runtime tool registry migration with SQLite
+        run: python test/runtime_tool_registry_test.py
