@@ -413,7 +413,7 @@ export function chooseAgent(workspace, instruction) {
 
 
 
-async function workflowGuard(env, taskId) {
+export async function workflowGuard(env, taskId) {
   const membership = await env.DB.prepare(
     "SELECT wrt.workflow_id, wrt.task_role, w.status AS workflow_status, w.root_task_id FROM workflow_run_tasks wrt JOIN workflow_runs w ON w.id = wrt.workflow_id WHERE wrt.task_id = ? ORDER BY w.created_at DESC LIMIT 1"
   ).bind(taskId).first();
@@ -434,6 +434,14 @@ async function workflowGuard(env, taskId) {
   return { ok: true, workflow: membership };
 }
 
+async function recordWorkflowWaitingOwner(env, taskId) {
+  const membership = await env.DB.prepare("SELECT workflow_id, task_role FROM workflow_run_tasks WHERE task_id = ? LIMIT 1").bind(taskId).first();
+  if (!membership || membership.task_role !== "SUBTASK") return;
+  await env.DB.batch([
+    env.DB.prepare("UPDATE workflow_runs SET status = 'WAITING_OWNER', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'RUNNING'").bind(membership.workflow_id),
+    env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'WAITING_OWNER', 'SYSTEM', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({task_id:taskId,gate:'OWNER_REVIEW'}))
+  ]);
+}
 async function recordWorkflowTaskCompleted(env, taskId) {
   const membership = await env.DB.prepare(
     "SELECT wrt.workflow_id, wrt.task_role, w.root_task_id FROM workflow_run_tasks wrt JOIN workflow_runs w ON w.id = wrt.workflow_id WHERE wrt.task_id = ? LIMIT 1"
@@ -490,10 +498,10 @@ async function workflowStatus(env, chatId, short) {
   const rows = await env.DB.prepare(
     "SELECT wrt.task_role, wrt.step_order, t.id, t.title, t.status, t.assigned_agent_id, a.name AS agent_name FROM workflow_run_tasks wrt JOIN tasks t ON t.id = wrt.task_id LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE wrt.workflow_id = ? ORDER BY wrt.step_order"
   ).bind(workflow.id).all();
-  const lines = (rows.results || []).map(x => (x.task_role === "ROOT" ? "ROOT" : "Langkah " + x.step_order) + " · " + x.status + (x.agent_name ? " · " + x.agent_name : "") + "\\n" + shortId(x.id) + " " + x.title);
+  const lines = (rows.results || []).map(x => (x.task_role === "ROOT" ? "ROOT" : "Langkah " + x.step_order) + " · " + x.status + (x.agent_name ? " · " + x.agent_name : "") + "\n" + shortId(x.id) + " " + x.title);
   const done = (rows.results || []).filter(x => x.task_role === "SUBTASK" && x.status === "COMPLETED").length;
   const total = (rows.results || []).filter(x => x.task_role === "SUBTASK").length;
-  return "🧭 WORKFLOW " + shortId(workflow.id) + "\\nStatus: " + workflow.status + "\\nProgress: " + done + "/" + total + " sub-tugas selesai\\nWorkspace: " + workflow.workspace + "\\n\\n" + lines.join("\\n\\n");
+  return "🧭 WORKFLOW " + shortId(workflow.id) + "\nStatus: " + workflow.status + "\nProgress: " + done + "/" + total + " sub-tugas selesai\nWorkspace: " + workflow.workspace + "\n\n" + lines.join("\n\n");
 }
 
 async function orchestrateTask(env, chatId, short) {
