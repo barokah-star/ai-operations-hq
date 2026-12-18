@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS memory_records (
   tags_json TEXT NOT NULL DEFAULT '[]'
     CHECK (json_valid(tags_json) AND json_type(tags_json) = 'array'),
   created_by TEXT NOT NULL DEFAULT 'OWNER',
-  reviewed_by TEXT,
+  reviewed_by TEXT CHECK (reviewed_by IS NULL OR reviewed_by = 'OWNER'),
   reviewed_at TEXT,
   expires_at TEXT,
   supersedes_memory_id TEXT REFERENCES memory_records(id) ON DELETE RESTRICT,
@@ -103,6 +103,21 @@ BEFORE UPDATE OF memory_id, version_number, content, summary, source_type,
 ON memory_versions
 BEGIN
   SELECT RAISE(ABORT, 'memory version content is immutable; create a new version');
+END;
+
+-- A version may become active only after the Owner has approved its parent record.
+CREATE TRIGGER IF NOT EXISTS trg_memory_versions_require_owner_approval
+BEFORE UPDATE OF status ON memory_versions
+WHEN NEW.status = 'ACTIVE'
+ AND NOT EXISTS (
+   SELECT 1 FROM memory_records
+   WHERE id = NEW.memory_id
+     AND status = 'ACTIVE'
+     AND reviewed_by = 'OWNER'
+     AND reviewed_at IS NOT NULL
+ )
+BEGIN
+  SELECT RAISE(ABORT, 'memory version requires Owner-approved active record');
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_memory_versions_valid_status_transition
