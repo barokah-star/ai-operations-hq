@@ -542,3 +542,23 @@ test("Scheduler documentation and runtime explicitly prohibit automatic AI execu
     assert.ok(spec.includes(phrase), "missing scheduler boundary: " + phrase);
   }
 });
+
+test("Scheduler runner is inert when disabled and materializes only ordinary tasks when enabled", async () => {
+  const { runDueSchedules } = await import("../src/index.js");
+  assert.deepEqual(await runDueSchedules({ SCHEDULER_ENABLED: "false" }), { disabled: true, created: 0 });
+  let batches = 0;
+  const db = {
+    prepare(sql) {
+      return { bind() { return { all: async () => ({ results: [{
+        id: "schedule-1", owner_chat_id: "owner", workspace: "NARA",
+        instruction: "Prepare storyboard", interval_minutes: 60,
+        next_run_at: "2026-12-18T00:00:00.000Z"
+      }] }) }; } };
+    },
+    async batch(statements) { batches++; assert.equal(statements.length, 5); return []; }
+  };
+  const result = await runDueSchedules({ SCHEDULER_ENABLED: "true", DB: db }, new Date("2026-12-18T00:05:00.000Z"));
+  assert.equal(result.created, 1);
+  assert.equal(result.considered, 1);
+  assert.equal(batches, 1);
+});
