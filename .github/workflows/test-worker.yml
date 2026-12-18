@@ -1,0 +1,33 @@
+name: Test AI Operations HQ Worker
+
+on:
+  pull_request:
+    paths:
+      - "backend/telegram-worker/**"
+      - "workspaces/ai-virtual-office/docs/WORKFLOW_ORCHESTRATION_SPEC.md"
+      - ".github/workflows/test-worker.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/telegram-worker/**"
+      - ".github/workflows/test-worker.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/telegram-worker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install
+      - name: Run worker safety and integrity tests
+        run: npm test
+      - name: Validate workflow migration and legacy backfill with SQLite
+        run: python test/workflow_migration_test.py

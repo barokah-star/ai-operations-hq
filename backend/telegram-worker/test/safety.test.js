@@ -190,7 +190,7 @@ test("AI Manager orchestration is provider-gated, bounded, validated, and create
   assert.match(fn, /AI_MANAGER_PLAN/);
   assert.match(fn, /SUBTASK/);
   assert.match(fn, /Belum ada sub-tugas dibuat/);
-  assert.match(fn, /Semua sub-tugas masih CREATED/);
+  assert.match(fn, /WORKFLOW SIAP/);
   assert.match(source, /max_completion_tokens: 1200/);
 });
 
@@ -372,3 +372,150 @@ test("Memory Engine migration does not seed private data or activate retrieval i
   assert.match(spec, /OWNER_ONLY/);
   assert.match(spec, /No automatic memory writes/);
 });
+
+
+test("Workflow Engine foundation adds explicit runs, membership, dependencies, and audit history", async () => {
+  const migration = await readFile(new URL("../migrations/0016_workflow_orchestration_foundation.sql", import.meta.url), "utf8");
+  for (const table of ["workflow_runs", "workflow_run_tasks", "task_dependencies", "task_assignment_events", "workflow_events"]) {
+    assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS " + table), "missing table " + table);
+  }
+  assert.ok(migration.includes("idx_workflow_runs_one_open_per_root"));
+  assert.ok(migration.includes("trg_workflow_runs_workspace_matches_root"));
+  assert.ok(migration.includes("trg_workflow_run_tasks_validate_membership"));
+  assert.ok(migration.includes("trg_task_dependencies_validate_graph"));
+  assert.ok(migration.includes("WITH RECURSIVE reachable"));
+  assert.ok(migration.includes("legacy-workflow-"));
+  assert.ok(migration.includes("ROW_NUMBER() OVER"));
+  assert.ok(migration.includes("LAG(t.id)"));
+  assert.ok(migration.includes("Imported from existing AI Manager plan"));
+  assert.ok(migration.includes("status IN ('IN_PROGRESS', 'READY')"));
+});
+
+test("Workflow Engine protects workspace isolation and dependency integrity", async () => {
+  const migration = await readFile(new URL("../migrations/0016_workflow_orchestration_foundation.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("workflow workspace must match root task workspace"));
+  assert.ok(migration.includes("workflow task membership or role is invalid"));
+  assert.ok(migration.includes("dependency tasks must belong to the same workflow"));
+  assert.ok(migration.includes("workflow dependency cycle detected"));
+  assert.ok(migration.includes("CHECK (task_id <> depends_on_task_id)"));
+});
+
+test("Workflow Engine preserves lifecycle and assignment audit records", async () => {
+  const migration = await readFile(new URL("../migrations/0016_workflow_orchestration_foundation.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("trg_workflow_runs_valid_transition"));
+  assert.ok(migration.includes("trg_workflow_events_no_update"));
+  assert.ok(migration.includes("trg_workflow_events_no_delete"));
+  assert.ok(migration.includes("trg_task_assignment_events_no_update"));
+  assert.ok(migration.includes("trg_task_assignment_events_no_delete"));
+  assert.ok(migration.includes("trg_task_dependencies_immutable"));
+  assert.ok(migration.includes("trg_task_dependencies_no_delete"));
+  assert.ok(migration.includes("trg_workflow_run_tasks_no_update"));
+  assert.ok(migration.includes("trg_workflow_run_tasks_no_delete"));
+  assert.ok(migration.includes("trg_workflow_runs_identity_immutable"));
+});
+
+test("Workflow Engine foundation does not enable scheduler, retries, or provider execution", async () => {
+  const migration = await readFile(new URL("../migrations/0016_workflow_orchestration_foundation.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(migration, /CREATE TRIGGER[^;]*(?:AUTOMATIC|SCHEDULE|RETRY)/i);
+  assert.doesNotMatch(migration, /https?:\/\//i);
+  const spec = await readFile(new URL("../../../workspaces/ai-virtual-office/docs/WORKFLOW_ORCHESTRATION_SPEC.md", import.meta.url), "utf8");
+  assert.match(spec, /Existing capabilities retained/);
+  assert.match(spec, /Dependency cycles are rejected/);
+  assert.match(spec, /automatic retries/);
+  assert.match(spec, /Existing provider and cost-controller checks remain in force/);
+});
+
+
+test("Workflow orchestration creates a persisted run and ordered finish-to-start dependencies", () => {
+  const start = source.indexOf("async function orchestrateTask");
+  const end = source.indexOf("async function dispatchTask", start);
+  const fn = source.slice(start, end);
+  assert.match(fn, /INSERT INTO workflow_runs/);
+  assert.match(fn, /INSERT INTO workflow_run_tasks/);
+  assert.match(fn, /INSERT INTO task_dependencies/);
+  assert.match(fn, /FINISH_TO_START/);
+  assert.match(fn, /Initial specialist assignment/);
+  assert.match(fn, /await env\.DB\.batch\(statements\)/);
+  assert.match(source, /case "\/workflow"/);
+});
+
+test("Workflow dependency guard blocks incomplete prerequisites and non-runnable workflow states", async () => {
+  const { workflowGuard } = await import("../src/index.js");
+  const makeEnv = (membership, blockers = []) => ({
+    DB: {
+      prepare(sql) {
+        return {
+          bind() {
+            return {
+              first: async () => membership,
+              all: async () => ({ results: blockers })
+            };
+          }
+        };
+      }
+    }
+  });
+  const pending = await workflowGuard(
+    makeEnv({workflow_id:"wf-12345678",task_role:"SUBTASK",workflow_status:"RUNNING"}, [
+      {id:"task-12345678",title:"Prerequisite",status:"WAITING_INPUT"}
+    ]),
+    "task-next"
+  );
+  assert.equal(pending.ok, false);
+  assert.match(pending.message, /belum COMPLETED/);
+
+  const ready = await workflowGuard(
+    makeEnv({workflow_id:"wf-12345678",task_role:"SUBTASK",workflow_status:"RUNNING"}),
+    "task-next"
+  );
+  assert.equal(ready.ok, true);
+
+  const ownerGate = await workflowGuard(
+    makeEnv({workflow_id:"wf-12345678",task_role:"SUBTASK",workflow_status:"WAITING_OWNER"}),
+    "task-next"
+  );
+  assert.equal(ownerGate.ok, false);
+
+  const root = await workflowGuard(
+    makeEnv({workflow_id:"wf-12345678",task_role:"ROOT",workflow_status:"READY"}),
+    "task-root"
+  );
+  assert.equal(root.ok, false);
+  assert.match(root.message, /root workflow/);
+});
+
+test("Dispatch and execution both enforce workflow dependency gates", () => {
+  const dispatchStart = source.indexOf("async function dispatchTask");
+  const dispatchEnd = source.indexOf("export function freeProviderConfigurationError", dispatchStart);
+  const dispatch = source.slice(dispatchStart, dispatchEnd);
+  assert.match(dispatch, /workflowGuard\(env, task\.id\)/);
+  assert.match(dispatch, /task_assignment_events/);
+  assert.match(dispatch, /TASK_DISPATCHED/);
+
+  const executeStart = source.indexOf("async function executeTask");
+  const executeEnd = source.indexOf("async function costReport", executeStart);
+  const execute = source.slice(executeStart, executeEnd);
+  assert.match(execute, /workflowGuard\(env, task\.id\)/);
+  assert.match(execute, /workflow_status === "READY" && task.status === "READY"/);
+});
+
+test("Owner approval, rejection, failure, and cancellation synchronize workflow lifecycle", () => {
+  assert.match(source, /recordWorkflowWaitingOwner\(env, task\.id\)/);
+  assert.match(source, /recordWorkflowTaskCompleted\(env, task\.id\)/);
+  assert.match(source, /recordWorkflowOwnerRejection\(env, task\.id, reason\)/);
+  assert.match(source, /recordWorkflowTaskFailure\(env, task\.id, message\)/);
+  assert.match(source, /after_owner_approval/);
+  assert.match(source, /after_owner_rejection/);
+  assert.match(source, /WORKFLOW_COMPLETED/);
+});
+
+test("Workflow runtime does not add automatic retries or scheduler execution", () => {
+  const start = source.indexOf("export async function workflowGuard");
+  const end = source.indexOf("export function freeProviderConfigurationError", start);
+  const runtime = source.slice(start, end);
+  assert.doesNotMatch(runtime, /setTimeout|cron|automatic_retry|retryCount/i);
+  assert.match(runtime, /WAITING_OWNER/);
+  assert.match(runtime, /workflow_runs SET status = 'FAILED'/);
+});
+
+
