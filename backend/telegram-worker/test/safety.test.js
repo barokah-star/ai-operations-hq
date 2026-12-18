@@ -519,3 +519,26 @@ test("Workflow runtime does not add automatic retries or scheduler execution", (
 });
 
 
+
+test("Scheduler starts paused and only materializes tasks behind an explicit feature flag", async () => {
+  const migration = await readFile(new URL("../migrations/0017_scheduler_foundation.sql", import.meta.url), "utf8");
+  for (const fragment of ["status TEXT NOT NULL DEFAULT 'PAUSED'", "interval_minutes BETWEEN 5 AND 10080 AND interval_minutes % 5 = 0", "UNIQUE(schedule_id, scheduled_for)", "trg_schedule_occurrences_no_update", "trg_schedule_events_no_delete", "trg_schedule_identity_immutable"]) {
+    assert.ok(migration.includes(fragment), "missing scheduler invariant: " + fragment);
+  }
+  assert.ok(source.includes('case "/schedule"'));
+  assert.ok(source.includes('SCHEDULER_ENABLED !== "true"'));
+  assert.ok(source.includes("export async function runDueSchedules"));
+  assert.ok(source.includes("LIMIT 10"));
+  const runnerStart = source.indexOf("export async function runDueSchedules");
+  const runnerEnd = source.indexOf("function scheduleHelpText", runnerStart);
+  const runner = source.slice(runnerStart, runnerEnd);
+  assert.ok(!runner.includes("executeTask("));
+  assert.ok(!runner.includes("fetch("));
+});
+
+test("Scheduler documentation and runtime explicitly prohibit automatic AI execution", async () => {
+  const spec = await readFile(new URL("../../../workspaces/ai-virtual-office/docs/SCHEDULER_SPEC.md", import.meta.url), "utf8");
+  for (const phrase of ["New schedules start PAUSED", "does not execute Agents or call AI providers", "SCHEDULER_ENABLED=true", "not dispatched, executed, approved, published"]) {
+    assert.ok(spec.includes(phrase), "missing scheduler boundary: " + phrase);
+  }
+});
