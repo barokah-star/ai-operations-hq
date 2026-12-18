@@ -82,7 +82,7 @@ function helpText() {
     "/tasks - Lihat 10 tugas terbaru",
     "/agents - Lihat daftar AI Agent terdaftar",
     "/orchestrate <id> - AI Manager membuat workflow berurutan (butuh provider yang diizinkan)",
-    "/workflow <id> - Lihat status, progres, dan Agent workflow",
+    "/workflow <id> - Lihat status, progres, dan Agent workflow",\n    "/schedule - Kelola jadwal Owner (jadwal baru PAUSED)",
     "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
     "/execute <id> - Jalankan tugas oleh Agent (butuh API AI)",
     "/provider - Lihat konfigurasi provider AI (tanpa membuka secret)",
@@ -1053,6 +1053,91 @@ async function getArtifact(env, chatId, input) {
   if (rows.results.length > 1) return "ID artefak terlalu pendek dan cocok dengan beberapa artefak.";
   const a = rows.results[0];
   return "📄 " + a.title + "\nStatus: " + a.status + "\nSHA-256: " + a.content_sha256 + "\n\n" + a.content.slice(0, 3500);
+}
+
+
+function scheduleHelpText() {
+  return [
+    "SCHEDULER OWNER CONTROLS",
+    "/schedule list",
+    "/schedule add <HQ|PRB|NARA> <interval_minutes> <instruksi>",
+    "/schedule enable <id>",
+    "/schedule pause <id>",
+    "",
+    "Jadwal baru selalu PAUSED. Interval 5-10080 menit dan kelipatan 5.",
+    "Jadwal hanya membuat task CREATED. Tidak menjalankan AI Agent."
+  ].join("\\n");
+}
+
+async function scheduleCommand(env, chatId, input) {
+  const parts = input.trim().split(/\\s+/);
+  const action = (parts.shift() || "help").toLowerCase();
+  if (action === "help") return scheduleHelpText();
+  if (action === "list") {
+    const rows = await env.DB.prepare("SELECT id, workspace, interval_minutes, status, next_run_at, last_run_at FROM schedules WHERE owner_chat_id=? ORDER BY created_at DESC LIMIT 20").bind(String(chatId)).all();
+    if (!rows.results?.length) return "Belum ada jadwal.\\n" + scheduleHelpText();
+    return "🗓️ JADWAL OWNER\\n\\n" + rows.results.map(s => shortId(s.id) + " · " + s.workspace + " · setiap " + s.interval_minutes + " menit\\nStatus: " + s.status + "\\nBerikutnya: " + s.next_run_at).join("\\n\\n");
+  }
+  if (action === "add") {
+    const workspace = (parts.shift() || "").toUpperCase();
+    const interval = Number(parts.shift());
+    const instruction = parts.join(" ").trim();
+    if (!["HQ", "PRB", "NARA"].includes(workspace) || !Number.isInteger(interval) || interval < 5 || interval > 10080 || interval % 5 !== 0 || !instruction || instruction.length > 4000) {
+      return "Format: /schedule add <HQ|PRB|NARA> <interval_minutes> <instruksi>\\nInterval 5-10080 menit, kelipatan 5.\\n" + scheduleHelpText();
+    }
+    const id = crypto.randomUUID();
+    const next = new Date(Date.now() + interval * 60000).toISOString();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO schedules(id,owner_chat_id,workspace,instruction,interval_minutes,status,next_run_at) VALUES(?,?,?,?,?,'PAUSED',?)").bind(id,String(chatId),workspace,instruction,interval,next),
+      env.DB.prepare("INSERT INTO schedule_events(id,schedule_id,event_type,actor_type,details_json) VALUES(?,?,'CREATED','OWNER',?)").bind(crypto.randomUUID(),id,JSON.stringify({interval_minutes:interval,workspace}))
+    ]);
+    return "✅ Jadwal dibuat dalam status PAUSED.\\nID: " + id + "\\nWorkspace: " + workspace + "\\nInterval: " + interval + " menit\\nAktifkan secara eksplisit dengan /schedule enable " + shortId(id) + ".";
+  }
+  if (action === "enable" || action === "pause") {
+    const short = parts.shift();
+    if (!short) return "Format: /schedule " + action + " <id>";
+    const rows = await env.DB.prepare("SELECT id,status FROM schedules WHERE owner_chat_id=? AND id LIKE ? LIMIT 2").bind(String(chatId),short + "%").all();
+    if (!rows.results?.length) return "Jadwal tidak ditemukan.";
+    if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa jadwal.";
+    const schedule = rows.results[0];
+    if (schedule.status === "COMPLETED") return "Jadwal sudah COMPLETED dan tidak dapat diubah.";
+    const status = action === "enable" ? "ACTIVE" : "PAUSED";
+    if (schedule.status === status) return "Jadwal sudah berstatus " + status + ".";
+    const event = action === "enable" ? "ACTIVATED" : "PAUSED";
+    await env.DB.batch([
+      env.DB.prepare("UPDATE schedules SET status=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_chat_id=?").bind(status,schedule.id,String(chatId)),
+      env.DB.prepare("INSERT INTO schedule_events(id,schedule_id,event_type,actor_type) VALUES(?,?,?,'OWNER')").bind(crypto.randomUUID(),schedule.id,event)
+    ]);
+    return (action === "enable" ? "▶️ Jadwal diaktifkan." : "⏸️ Jadwal dijeda.") + "\\nID: " + shortId(schedule.id) + "\\nStatus: " + status + "\\nTask yang sudah dibuat tidak dihapus.";
+  }
+  return scheduleHelpText();
+}
+
+async function runDueSchedules(env, now = new Date()) {
+  if (env.SCHEDULER_ENABLED !== "true" || !env.DB) return { disabled: true, created: 0 };
+  const due = await env.DB.prepare("SELECT id,owner_chat_id,workspace,instruction,interval_minutes,next_run_at FROM schedules WHERE status='ACTIVE' AND next_run_at<=? ORDER BY next_run_at LIMIT 10").bind(now.toISOString()).all();
+  let created = 0;
+  for (const schedule of due.results || []) {
+    const taskId = crypto.randomUUID();
+    const occurrenceId = crypto.randomUUID();
+    const eventId = crypto.randomUUID();
+    const scheduledFor = schedule.next_run_at;
+    const nextRun = new Date(Date.parse(scheduledFor) + schedule.interval_minutes * 60000).toISOString();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO tasks(id,workspace,title,instruction,owner_chat_id,source) VALUES(?,?,?,?,?,'SCHEDULER')").bind(taskId,schedule.workspace,schedule.instruction.replace(/\\s+/g," ").slice(0,90),schedule.instruction,schedule.owner_chat_id),
+        env.DB.prepare("INSERT INTO schedule_occurrences(id,schedule_id,task_id,scheduled_for) VALUES(?,?,?,?)").bind(occurrenceId,schedule.id,taskId,scheduledFor),
+        env.DB.prepare("INSERT INTO task_events(id,task_id,event_type,actor,details) VALUES(?,?,'SCHEDULE_MATERIALIZED','SCHEDULER',?)").bind(crypto.randomUUID(),taskId,JSON.stringify({schedule_id:schedule.id,scheduled_for:scheduledFor})),
+        env.DB.prepare("INSERT INTO schedule_events(id,schedule_id,event_type,actor_type,details_json) VALUES(?,?,'TASK_MATERIALIZED','SCHEDULER',?)").bind(eventId,schedule.id,JSON.stringify({task_id:taskId,scheduled_for:scheduledFor})),
+        env.DB.prepare("UPDATE schedules SET last_run_at=?,next_run_at=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='ACTIVE' AND next_run_at=?").bind(scheduledFor,nextRun,schedule.id,scheduledFor)
+      ]);
+      created++;
+    } catch (error) {
+      // Unique occurrence constraints make retries idempotent. A failed batch leaves no partial task.
+      console.error("Schedule occurrence not materialized:", schedule.id, error);
+    }
+  }
+  return { disabled: false, considered: due.results?.length || 0, created };
 }
 
 async function handleMessage(update, env) {
