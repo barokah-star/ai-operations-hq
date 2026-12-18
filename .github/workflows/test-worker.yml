@@ -7,6 +7,7 @@ on:
       - "workspaces/ai-virtual-office/docs/WORKFLOW_ORCHESTRATION_SPEC.md"
       - "workspaces/ai-virtual-office/docs/SCHEDULER_SPEC.md"
       - "workspaces/ai-virtual-office/docs/RUNTIME_TOOL_REGISTRY_SPEC.md"
+      - "workspaces/ai-virtual-office/docs/PROJECT_WORKSPACE_SPEC.md"
       - ".github/workflows/test-worker.yml"
   push:
     branches: [main]
@@ -39,3 +40,5 @@ jobs:
         run: python test/scheduler_migration_test.py
       - name: Validate runtime tool registry migration with SQLite
         run: python test/runtime_tool_registry_test.py
+      - name: Validate Project Workspace migration with SQLite
+        run: python test/project_workspace_test.py
