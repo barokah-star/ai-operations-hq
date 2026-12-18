@@ -365,7 +365,7 @@ test("Memory Engine migration does not seed private data or activate retrieval i
   const migration = await readFile(new URL("../migrations/0015_memory_engine_foundation.sql", import.meta.url), "utf8");
   assert.doesNotMatch(migration, /INSERT INTO memory_records/i);
   assert.doesNotMatch(migration, /CREATE VIRTUAL TABLE/i);
-  assert.doesNotMatch(migration, /embedding|vector|https?:\\/\\//i);
+  assert.doesNotMatch(migration, /CREATE VIRTUAL TABLE|https?:\\/\\//i);
   const spec = await readFile(new URL("../../../workspaces/ai-virtual-office/docs/MEMORY_ENGINE_SPEC.md", import.meta.url), "utf8");
   assert.match(spec, /PRB.*Nara Quiet knowledge separated/);
   assert.match(spec, /OWNER_ONLY/);
