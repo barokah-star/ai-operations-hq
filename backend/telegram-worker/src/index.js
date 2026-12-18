@@ -439,7 +439,7 @@ export async function workflowGuard(env, taskId) {
 }
 
 async function recordWorkflowWaitingOwner(env, taskId) {
-  const membership = await env.DB.prepare("SELECT workflow_id, task_role FROM workflow_run_tasks WHERE task_id = ? LIMIT 1").bind(taskId).first();
+  const membership = await env.DB.prepare("SELECT wrt.workflow_id, wrt.task_role, w.root_task_id FROM workflow_run_tasks wrt JOIN workflow_runs w ON w.id = wrt.workflow_id WHERE wrt.task_id = ? LIMIT 1").bind(taskId).first();
   if (!membership || membership.task_role !== "SUBTASK") return;
   await env.DB.batch([
     env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) SELECT ?, ?, 'WAITING_OWNER', 'SYSTEM', 'SYSTEM', ? WHERE EXISTS (SELECT 1 FROM workflow_runs WHERE id = ? AND status IN ('RUNNING', 'READY'))").bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({task_id:taskId,gate:'OWNER_REVIEW'}), membership.workflow_id),
@@ -491,14 +491,18 @@ async function recordWorkflowTaskFailure(env, taskId, reason, actorType = "SYSTE
   if (actorType === "OWNER") {
     await env.DB.batch([
       env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'CANCELLED', 'OWNER', 'OWNER', ?)").bind(crypto.randomUUID(), membership.workflow_id, details),
-      env.DB.prepare("UPDATE workflow_runs SET status = 'CANCELLED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status IN ('READY', 'RUNNING', 'WAITING_OWNER', 'FAILED')").bind(membership.workflow_id)
+      env.DB.prepare("UPDATE workflow_runs SET status = 'CANCELLED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status IN ('READY', 'RUNNING', 'WAITING_OWNER', 'FAILED')").bind(membership.workflow_id),
+      env.DB.prepare("UPDATE tasks SET status = 'CANCELLED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status NOT IN ('COMPLETED', 'CANCELLED')").bind(membership.root_task_id),
+      env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'WORKFLOW_CANCELLED', 'OWNER', ?)").bind(crypto.randomUUID(), membership.root_task_id, details)
     ]);
     return;
   }
   await env.DB.batch([
     env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'TASK_FAILED', ?, ?, ?)").bind(crypto.randomUUID(), membership.workflow_id, actorType, actorType, details),
     env.DB.prepare("UPDATE workflow_runs SET status = 'FAILED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status IN ('READY', 'RUNNING', 'WAITING_OWNER')").bind(membership.workflow_id),
-    env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'FAILED', 'SYSTEM', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.workflow_id, details)
+    env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'FAILED', 'SYSTEM', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.workflow_id, details),
+    env.DB.prepare("UPDATE tasks SET status = 'FAILED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status NOT IN ('COMPLETED', 'CANCELLED')").bind(membership.root_task_id),
+    env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'WORKFLOW_FAILED', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.root_task_id, details)
   ]);
 }
 
