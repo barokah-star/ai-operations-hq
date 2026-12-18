@@ -28,6 +28,7 @@ Add an explicit, auditable workflow layer around the existing task system. The e
 
 ## Runtime behavior implemented in this branch
 - `/orchestrate <root-task-id>` persists the workflow run, root/subtask membership, sequential finish-to-start dependencies, initial specialist assignments, and audit events in one D1 batch.
+- Migration `0016` backfills existing parent/subtask plans into workflow runs and dependency chains, so plans created before this module are not left outside the new runtime gate.
 - `/dispatch <task-id>` refuses workflow root tasks, refuses duplicate dispatch of an already-ready workflow subtask, and checks every prerequisite is `COMPLETED` before routing.
 - `/execute <task-id>` repeats the dependency/workflow-state check so direct command calls cannot bypass the gate. Existing provider and cost-controller checks remain in force.
 - Successful execution moves the workflow to `WAITING_OWNER`. `/approve` records Owner approval; the workflow returns to `READY` for the next step, or becomes `COMPLETED` after every subtask is approved.
