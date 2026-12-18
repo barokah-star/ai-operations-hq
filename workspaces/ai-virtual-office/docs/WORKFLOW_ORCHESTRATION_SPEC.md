@@ -38,7 +38,7 @@ Add an explicit, auditable workflow layer around the existing task system. The e
 
 ## Not included in this module
 - Scheduler, cron, background workers, automatic dispatch, or automatic retries.
-- Automatic task execution or provider/API calls.
+- Automatic Agent execution or new provider/API integration. Manual `/orchestrate` and `/execute` continue to use the existing provider and cost-controller gates.
 - Automatic approval, publication, purchasing, payments, or external side effects.
 - Cross-workspace dependencies or shared PRB/NARA task context.
 - Changes to the production database or deployment.
@@ -49,7 +49,7 @@ Add an explicit, auditable workflow layer around the existing task system. The e
 - Dependency graph rejects self-links and cycles.
 - Workflow and assignment audit logs are append-only.
 - Invalid workflow lifecycle transitions are rejected.
-- No provider/API integration or production side effect is introduced.
+- No new provider/API integration or production side effect is introduced.
 
 
 ## Validation and deployment boundary
