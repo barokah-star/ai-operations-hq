@@ -1097,7 +1097,7 @@ async function scheduleCommand(env, chatId, input) {
   if (action === "enable" || action === "pause") {
     const short = parts.shift();
     if (!short) return "Format: /schedule " + action + " <id>";
-    const rows = await env.DB.prepare("SELECT id,status FROM schedules WHERE owner_chat_id=? AND id LIKE ? LIMIT 2").bind(String(chatId),short + "%").all();
+    const rows = await env.DB.prepare("SELECT id,status,interval_minutes FROM schedules WHERE owner_chat_id=? AND id LIKE ? LIMIT 2").bind(String(chatId),short + "%").all();
     if (!rows.results?.length) return "Jadwal tidak ditemukan.";
     if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa jadwal.";
     const schedule = rows.results[0];
@@ -1105,8 +1105,9 @@ async function scheduleCommand(env, chatId, input) {
     const status = action === "enable" ? "ACTIVE" : "PAUSED";
     if (schedule.status === status) return "Jadwal sudah berstatus " + status + ".";
     const event = action === "enable" ? "ACTIVATED" : "PAUSED";
+    const nextRun = action === "enable" ? new Date(Date.now() + schedule.interval_minutes * 60000).toISOString() : null;
     await env.DB.batch([
-      env.DB.prepare("UPDATE schedules SET status=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_chat_id=?").bind(status,schedule.id,String(chatId)),
+      env.DB.prepare("UPDATE schedules SET status=?, next_run_at=COALESCE(?,next_run_at), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_chat_id=?").bind(status,nextRun,schedule.id,String(chatId)),
       env.DB.prepare("INSERT INTO schedule_events(id,schedule_id,event_type,actor_type) VALUES(?,?,?,'OWNER')").bind(crypto.randomUUID(),schedule.id,event)
     ]);
     return (action === "enable" ? "▶️ Jadwal diaktifkan." : "⏸️ Jadwal dijeda.") + "\nID: " + shortId(schedule.id) + "\nStatus: " + status + "\nTask yang sudah dibuat tidak dihapus.";
