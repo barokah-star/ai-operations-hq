@@ -335,6 +335,8 @@ test("Memory Engine creates isolated records, immutable versions, and an audit l
   }
   assert.ok(migration.includes("idx_memory_versions_one_active"));
   assert.ok(migration.includes("trg_memory_versions_content_immutable"));
+  assert.ok(migration.includes("trg_memory_versions_require_owner_approval"));
+  assert.ok(migration.includes("reviewed_by = 'OWNER'"));
   assert.ok(migration.includes("trg_memory_versions_no_delete"));
   assert.ok(migration.includes("trg_memory_events_no_update"));
   assert.ok(migration.includes("trg_memory_events_no_delete"));
