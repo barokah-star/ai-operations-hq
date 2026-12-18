@@ -32,7 +32,7 @@ Add an explicit, auditable workflow layer around the existing task system. The e
 - `/execute <task-id>` repeats the dependency/workflow-state check so direct command calls cannot bypass the gate. Existing provider and cost-controller checks remain in force.
 - Successful execution moves the workflow to `WAITING_OWNER`. `/approve` records Owner approval; the workflow returns to `READY` for the next step, or becomes `COMPLETED` after every subtask is approved.
 - `/reject` records the Owner decision and returns the workflow to `READY` for a revision dispatch.
-- Execution failure or subtask cancellation marks the workflow `FAILED`; cancelling the root marks it `CANCELLED`. Downstream tasks remain blocked.
+- Execution failure marks the workflow `FAILED`; cancelling a subtask or root marks it `CANCELLED`. Downstream tasks remain blocked.
 - `/workflow <task-id>` displays workflow state, step progress, task statuses, and assigned Agents.
 - No automatic retries are performed. Recovery remains an explicit Owner decision and is not an automatic replay of external side effects.
 
