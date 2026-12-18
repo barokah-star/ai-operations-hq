@@ -84,6 +84,7 @@ function helpText() {
     "/orchestrate <id> - AI Manager membuat workflow berurutan (butuh provider yang diizinkan)",
     "/workflow <id> - Lihat status, progres, dan Agent workflow",
     "/schedule - Kelola jadwal Owner (jadwal baru PAUSED)",
+    "/tools [agent_id] - Lihat registry dan izin tool Agent (Owner)",
     "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
     "/execute <id> - Jalankan tugas oleh Agent (butuh API AI)",
     "/provider - Lihat konfigurasi provider AI (tanpa membuka secret)",
@@ -1070,6 +1071,53 @@ function scheduleHelpText() {
   ].join("\n");
 }
 
+
+const TOOL_SCOPE_RANK = Object.freeze({ READ: 1, DRAFT: 2, EXECUTE_INTERNAL: 3, EXTERNAL_ACTION: 4 });
+
+export async function resolveAgentTools(env, agentId, workspace) {
+  const agent = await env.DB.prepare("SELECT id,status,workspaces,permission_scope FROM agents WHERE id=? LIMIT 1").bind(agentId).first();
+  if (!agent || agent.status !== "ACTIVE") return { agent_id: agentId, allowed: [], blocked: ["Agent is missing or inactive."] };
+  let workspaces = [];
+  try { workspaces = JSON.parse(agent.workspaces || "[]"); } catch {}
+  if (!workspaces.includes(workspace)) return { agent_id: agentId, allowed: [], blocked: ["Agent is not authorized for this workspace."] };
+  const rows = await env.DB.prepare("SELECT t.id,t.slug,t.name,t.description,t.handler_key,t.execution_mode,t.required_scope,t.approval_required,t.status,a.id AS assignment_id,a.status AS assignment_status FROM agent_tool_assignments a JOIN runtime_tools t ON t.id=a.tool_id WHERE a.agent_id=? ORDER BY t.slug").bind(agentId).all();
+  const allowed = [];
+  const blocked = [];
+  for (const tool of rows.results || []) {
+    if (tool.assignment_status !== "ACTIVE" || tool.status !== "ACTIVE") continue;
+    if (tool.execution_mode === "EXTERNAL_ACTION" || tool.required_scope === "EXTERNAL_ACTION" || tool.handler_key === "DISABLED") {
+      blocked.push(tool.slug + ": external actions are disabled.");
+      continue;
+    }
+    if (tool.approval_required) {
+      blocked.push(tool.slug + ": explicit Owner approval is not implemented.");
+      continue;
+    }
+    if ((TOOL_SCOPE_RANK[agent.permission_scope] || 0) < (TOOL_SCOPE_RANK[tool.required_scope] || 99)) {
+      blocked.push(tool.slug + ": Agent permission scope is insufficient.");
+      continue;
+    }
+    allowed.push({ id:tool.id, slug:tool.slug, name:tool.name, description:tool.description, handler_key:tool.handler_key, execution_mode:tool.execution_mode, assignment_id:tool.assignment_id });
+  }
+  return { agent_id:agentId, allowed, blocked };
+}
+
+async function toolsCommand(env, chatId, agentId = "") {
+  if (!env.OWNER_CHAT_ID || String(chatId) !== String(env.OWNER_CHAT_ID)) return "Registry hanya dapat dilihat Owner setelah OWNER_CHAT_ID dikonfigurasi.";
+  if (agentId) {
+    const agent = await env.DB.prepare("SELECT id,name,status,permission_scope FROM agents WHERE id=? LIMIT 1").bind(agentId).first();
+    if (!agent) return "Agent tidak ditemukan. Gunakan /agents untuk melihat ID.";
+    const rows = await env.DB.prepare("SELECT t.slug,t.name,t.execution_mode,t.required_scope,t.status,a.status AS assignment_status,t.approval_required FROM agent_tool_assignments a JOIN runtime_tools t ON t.id=a.tool_id WHERE a.agent_id=? ORDER BY t.slug").bind(agentId).all();
+    return "🧰 TOOL ACCESS · " + agent.name + "\nStatus Agent: " + agent.status + "\nScope: " + agent.permission_scope + "\n\n" +
+      ((rows.results || []).map(t => t.slug + " · " + t.execution_mode + "\nGrant: " + t.assignment_status + " · Registry: " + t.status + (t.approval_required ? " · Approval required" : "")).join("\n\n") || "Belum ada assignment.") +
+      "\n\nCatatan: grant bukan berarti tool sudah diekspos ke model atau dapat menjalankan aksi eksternal.";
+  }
+  const rows = await env.DB.prepare("SELECT slug,name,execution_mode,required_scope,status,approval_required FROM runtime_tools ORDER BY category,slug").all();
+  return "🧰 RUNTIME TOOL REGISTRY\n\n" + (rows.results || []).map(t =>
+    t.slug + " · " + t.status + "\n" + t.name + " [" + t.execution_mode + "/" + t.required_scope + "]" + (t.approval_required ? " · Owner approval required" : "")
+  ).join("\n\n") + "\n\nDetail Agent: /tools <agent_id>. Tools belum otomatis dipanggil oleh AI.";
+}
+
 async function scheduleCommand(env, chatId, input) {
   if (!env.OWNER_CHAT_ID || String(chatId) !== String(env.OWNER_CHAT_ID)) return "Scheduler hanya tersedia untuk Owner setelah OWNER_CHAT_ID dikonfigurasi.";
   const parts = input.trim().split(/\s+/);
@@ -1234,6 +1282,9 @@ async function handleMessage(update, env) {
         break;
       case "/schedule":
         reply = await scheduleCommand(env, chatId, args);
+        break;
+      case "/tools":
+        reply = await toolsCommand(env, chatId, args.trim());
         break;
       case "/dispatch":
         reply = args ? await dispatchTask(env, chatId, args.split(/\s+/)[0]) : "Format: /dispatch <id>";
