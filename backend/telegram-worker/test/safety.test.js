@@ -373,3 +373,47 @@ test("Memory Engine migration does not seed private data or activate retrieval i
   assert.match(spec, /OWNER_ONLY/);
   assert.match(spec, /No automatic memory writes/);
 });
+
+
+test("Workflow Engine foundation adds explicit runs, membership, dependencies, and audit history", async () => {
+  const migration = await readFile(new URL("../migrations/0016_workflow_orchestration_foundation.sql", import.meta.url), "utf8");
+  for (const table of ["workflow_runs", "workflow_run_tasks", "task_dependencies", "task_assignment_events", "workflow_events"]) {
+    assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS " + table), "missing table " + table);
+  }
+  assert.ok(migration.includes("idx_workflow_runs_one_open_per_root"));
+  assert.ok(migration.includes("trg_workflow_runs_workspace_matches_root"));
+  assert.ok(migration.includes("trg_workflow_run_tasks_validate_membership"));
+  assert.ok(migration.includes("trg_task_dependencies_validate_graph"));
+  assert.ok(migration.includes("WITH RECURSIVE reachable"));
+});
+
+test("Workflow Engine protects workspace isolation and dependency integrity", async () => {
+  const migration = await readFile(new URL("../migrations/0016_workflow_orchestration_foundation.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("workflow workspace must match root task workspace"));
+  assert.ok(migration.includes("workflow task membership or role is invalid"));
+  assert.ok(migration.includes("dependency tasks must belong to the same workflow"));
+  assert.ok(migration.includes("workflow dependency cycle detected"));
+  assert.ok(migration.includes("CHECK (task_id <> depends_on_task_id)"));
+});
+
+test("Workflow Engine preserves lifecycle and assignment audit records", async () => {
+  const migration = await readFile(new URL("../migrations/0016_workflow_orchestration_foundation.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("trg_workflow_runs_valid_transition"));
+  assert.ok(migration.includes("trg_workflow_events_no_update"));
+  assert.ok(migration.includes("trg_workflow_events_no_delete"));
+  assert.ok(migration.includes("trg_task_assignment_events_no_update"));
+  assert.ok(migration.includes("trg_task_assignment_events_no_delete"));
+  assert.ok(migration.includes("trg_task_dependencies_immutable"));
+  assert.ok(migration.includes("trg_task_dependencies_no_delete"));
+});
+
+test("Workflow Engine foundation does not enable scheduler, retries, or provider execution", async () => {
+  const migration = await readFile(new URL("../migrations/0016_workflow_orchestration_foundation.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(migration, /CREATE TRIGGER[^;]*(?:AUTOMATIC|SCHEDULE|RETRY)/i);
+  assert.doesNotMatch(migration, /https?:\/\//i);
+  const spec = await readFile(new URL("../../../workspaces/ai-virtual-office/docs/WORKFLOW_ORCHESTRATION_SPEC.md", import.meta.url), "utf8");
+  assert.match(spec, /Existing capabilities retained/);
+  assert.match(spec, /Dependency cycles are rejected/);
+  assert.match(spec, /automatic retries/);
+  assert.match(spec, /No provider\/API calls/);
+});
