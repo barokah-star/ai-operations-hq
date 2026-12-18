@@ -236,7 +236,7 @@ SELECT
     WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status = 'FAILED') THEN 'FAILED'
     WHEN NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status <> 'COMPLETED') THEN 'COMPLETED'
     WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status = 'WAITING_INPUT') THEN 'WAITING_OWNER'
-    WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status = 'IN_PROGRESS') THEN 'RUNNING'
+    WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status IN ('IN_PROGRESS', 'READY')) THEN 'RUNNING'
     ELSE 'READY'
   END,
   'SYSTEM',
@@ -246,7 +246,7 @@ SELECT
     'subtask_count', (SELECT COUNT(*) FROM tasks c WHERE c.parent_task_id = p.id)
   ),
   CASE
-    WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status IN ('IN_PROGRESS','WAITING_INPUT','COMPLETED')) THEN p.created_at
+    WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status IN ('READY','IN_PROGRESS','WAITING_INPUT','COMPLETED')) THEN p.created_at
     ELSE NULL
   END,
   CASE
