@@ -890,7 +890,9 @@ async function executeTask(env, chatId, short) {
   }
   const workflowCheck = await workflowGuard(env, task.id);
   if (!workflowCheck.ok) return "⛔ EKSEKUSI DIBLOKIR\n" + workflowCheck.message;
-  if (workflowCheck.workflow && workflowCheck.workflow.workflow_status !== "RUNNING") {
+  if (workflowCheck.workflow &&
+      workflowCheck.workflow.workflow_status !== "RUNNING" &&
+      !(workflowCheck.workflow.workflow_status === "READY" && task.status === "READY")) {
     return "⛔ EKSEKUSI DIBLOKIR\nWorkflow belum berstatus RUNNING. Dispatch tugas ini terlebih dahulu setelah Owner menyelesaikan gate sebelumnya.";
   }
   const provider = (env.AI_PROVIDER || "unconfigured").toLowerCase();
