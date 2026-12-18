@@ -447,7 +447,6 @@ async function recordWorkflowTaskCompleted(env, taskId) {
     "SELECT wrt.workflow_id, wrt.task_role, w.root_task_id FROM workflow_run_tasks wrt JOIN workflow_runs w ON w.id = wrt.workflow_id WHERE wrt.task_id = ? LIMIT 1"
   ).bind(taskId).first();
   if (!membership || membership.task_role !== "SUBTASK") return;
-  const now = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
   await env.DB.batch([
     env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'OWNER_APPROVED', 'OWNER', 'OWNER', ?)").bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({task_id:taskId})),
     env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'TASK_COMPLETED', 'SYSTEM', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({task_id:taskId,approval:"OWNER"}))
