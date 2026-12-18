@@ -199,3 +199,24 @@ BEGIN
 END;
 
 -- Workflow and audit history are retained. No runtime behavior is enabled by this migration.
+
+
+-- Membership and workflow identity are fixed for a plan version.
+-- Create a new workflow run/version rather than silently rewriting its task graph.
+CREATE TRIGGER IF NOT EXISTS trg_workflow_run_tasks_no_update
+BEFORE UPDATE ON workflow_run_tasks
+BEGIN
+  SELECT RAISE(ABORT, 'workflow task membership is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_workflow_run_tasks_no_delete
+BEFORE DELETE ON workflow_run_tasks
+BEGIN
+  SELECT RAISE(ABORT, 'workflow task membership is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_workflow_runs_identity_immutable
+BEFORE UPDATE OF root_task_id, workspace, created_by, plan_version, created_at ON workflow_runs
+BEGIN
+  SELECT RAISE(ABORT, 'workflow identity is immutable; create a new plan version');
+END;
