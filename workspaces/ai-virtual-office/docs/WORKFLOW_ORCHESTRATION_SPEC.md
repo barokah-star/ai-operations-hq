@@ -26,15 +26,17 @@ Add an explicit, auditable workflow layer around the existing task system. The e
 7. Only one open workflow may exist for a root task at a time.
 8. Workflow lifecycle transitions are constrained by the database.
 
-## Execution semantics to implement in the runtime phase
-- A task is eligible for dispatch only when all its finish-to-start dependencies are `COMPLETED`.
-- A failed or cancelled dependency blocks downstream tasks and requires Owner-visible resolution.
-- Dispatch records the previous and new agent, actor, and reason.
-- A workflow becomes `WAITING_OWNER` when an approval gate is reached.
-- Completion requires all required tasks to be completed and the Owner gate to be satisfied where applicable.
-- Retry must be explicit, bounded, and separately recorded. Never retry non-idempotent or external actions automatically.
+## Runtime behavior implemented in this branch
+- `/orchestrate <root-task-id>` persists the workflow run, root/subtask membership, sequential finish-to-start dependencies, initial specialist assignments, and audit events in one D1 batch.
+- `/dispatch <task-id>` refuses workflow root tasks, refuses duplicate dispatch of an already-ready workflow subtask, and checks every prerequisite is `COMPLETED` before routing.
+- `/execute <task-id>` repeats the dependency/workflow-state check so direct command calls cannot bypass the gate. Existing provider and cost-controller checks remain in force.
+- Successful execution moves the workflow to `WAITING_OWNER`. `/approve` records Owner approval; the workflow returns to `READY` for the next step, or becomes `COMPLETED` after every subtask is approved.
+- `/reject` records the Owner decision and returns the workflow to `READY` for a revision dispatch.
+- Execution failure or subtask cancellation marks the workflow `FAILED`; cancelling the root marks it `CANCELLED`. Downstream tasks remain blocked.
+- `/workflow <task-id>` displays workflow state, step progress, task statuses, and assigned Agents.
+- No automatic retries are performed. Recovery remains an explicit Owner decision and is not an automatic replay of external side effects.
 
-## Not included in this foundation
+## Not included in this module
 - Scheduler, cron, background workers, automatic dispatch, or automatic retries.
 - Automatic task execution or provider/API calls.
 - Automatic approval, publication, purchasing, payments, or external side effects.
@@ -48,3 +50,10 @@ Add an explicit, auditable workflow layer around the existing task system. The e
 - Workflow and assignment audit logs are append-only.
 - Invalid workflow lifecycle transitions are rejected.
 - No provider/API integration or production side effect is introduced.
+
+
+## Validation and deployment boundary
+- Regression coverage includes the dependency guard's blocked/allowed states and static checks for orchestration persistence, dispatch gating, execution gating, Owner approval, failure, and cancellation paths.
+- A pull-request-only test workflow is included; no deployment job is attached to it.
+- Tests have not yet been observed passing in GitHub Actions for this draft branch.
+- Migration `0016` has not been applied to production and Worker code has not been deployed. Merge/deployment must follow the existing stacked PR approval sequence.
