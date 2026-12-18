@@ -220,3 +220,150 @@ BEFORE UPDATE OF root_task_id, workspace, created_by, plan_version, created_at O
 BEGIN
   SELECT RAISE(ABORT, 'workflow identity is immutable; create a new plan version');
 END;
+
+
+-- Backfill pre-existing AI Manager parent/subtask plans so the new runtime gates
+-- also protect work created before this migration is applied.
+INSERT INTO workflow_runs (
+  id, root_task_id, workspace, status, created_by, plan_version, metadata_json, started_at, completed_at
+)
+SELECT
+  'legacy-workflow-' || p.id,
+  p.id,
+  p.workspace,
+  CASE
+    WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status = 'CANCELLED') THEN 'CANCELLED'
+    WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status = 'FAILED') THEN 'FAILED'
+    WHEN NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status <> 'COMPLETED') THEN 'COMPLETED'
+    WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status = 'WAITING_INPUT') THEN 'WAITING_OWNER'
+    WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status = 'IN_PROGRESS') THEN 'RUNNING'
+    ELSE 'READY'
+  END,
+  'SYSTEM',
+  1,
+  json_object(
+    'legacy_import', true,
+    'subtask_count', (SELECT COUNT(*) FROM tasks c WHERE c.parent_task_id = p.id)
+  ),
+  CASE
+    WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status IN ('IN_PROGRESS','WAITING_INPUT','COMPLETED')) THEN p.created_at
+    ELSE NULL
+  END,
+  CASE
+    WHEN NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id AND c.status <> 'COMPLETED')
+    THEN (SELECT MAX(c.updated_at) FROM tasks c WHERE c.parent_task_id = p.id)
+    ELSE NULL
+  END
+FROM tasks p
+WHERE EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = p.id);
+
+INSERT INTO workflow_run_tasks (workflow_id, task_id, task_role, step_order)
+SELECT id, root_task_id, 'ROOT', 0
+FROM workflow_runs
+WHERE id LIKE 'legacy-workflow-%';
+
+INSERT INTO workflow_run_tasks (workflow_id, task_id, task_role, step_order)
+SELECT
+  w.id,
+  t.id,
+  'SUBTASK',
+  ROW_NUMBER() OVER (
+    PARTITION BY t.parent_task_id
+    ORDER BY CASE WHEN t.plan_order IS NULL THEN 1 ELSE 0 END, t.plan_order, t.created_at, t.id
+  )
+FROM tasks t
+JOIN workflow_runs w ON w.root_task_id = t.parent_task_id
+WHERE w.id LIKE 'legacy-workflow-%';
+
+WITH ordered_legacy_tasks AS (
+  SELECT
+    w.id AS workflow_id,
+    t.id AS task_id,
+    LAG(t.id) OVER (
+      PARTITION BY t.parent_task_id
+      ORDER BY CASE WHEN t.plan_order IS NULL THEN 1 ELSE 0 END, t.plan_order, t.created_at, t.id
+    ) AS previous_task_id
+  FROM tasks t
+  JOIN workflow_runs w ON w.root_task_id = t.parent_task_id
+  WHERE w.id LIKE 'legacy-workflow-%'
+)
+INSERT INTO task_dependencies (id, workflow_id, task_id, depends_on_task_id, dependency_type, created_by)
+SELECT
+  'legacy-dependency-' || workflow_id || '-' || task_id,
+  workflow_id,
+  task_id,
+  previous_task_id,
+  'FINISH_TO_START',
+  'SYSTEM'
+FROM ordered_legacy_tasks
+WHERE previous_task_id IS NOT NULL;
+
+INSERT INTO task_assignment_events (
+  id, task_id, previous_agent_id, new_agent_id, actor_type, actor_id, reason
+)
+SELECT
+  'legacy-assignment-' || t.id,
+  t.id,
+  NULL,
+  t.assigned_agent_id,
+  'SYSTEM',
+  'SYSTEM',
+  'Imported from existing AI Manager plan'
+FROM tasks t
+JOIN workflow_run_tasks wrt ON wrt.task_id = t.id AND wrt.task_role = 'SUBTASK'
+JOIN agents a ON a.id = t.assigned_agent_id
+WHERE t.assigned_agent_id IS NOT NULL;
+
+INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json)
+SELECT
+  'legacy-created-' || id,
+  id,
+  'CREATED',
+  'SYSTEM',
+  'SYSTEM',
+  json_object('legacy_import', true, 'root_task_id', root_task_id)
+FROM workflow_runs
+WHERE id LIKE 'legacy-workflow-%';
+
+INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json)
+SELECT
+  'legacy-state-' || id,
+  id,
+  CASE status
+    WHEN 'READY' THEN 'READY'
+    WHEN 'RUNNING' THEN 'STARTED'
+    WHEN 'WAITING_OWNER' THEN 'WAITING_OWNER'
+    WHEN 'COMPLETED' THEN 'COMPLETED'
+    WHEN 'FAILED' THEN 'FAILED'
+    ELSE 'CANCELLED'
+  END,
+  'SYSTEM',
+  'SYSTEM',
+  json_object('legacy_import', true, 'status', status)
+FROM workflow_runs
+WHERE id LIKE 'legacy-workflow-%' AND status <> 'PLANNED';
+
+UPDATE tasks
+SET status = 'COMPLETED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id IN (SELECT root_task_id FROM workflow_runs WHERE id LIKE 'legacy-workflow-%' AND status = 'COMPLETED')
+  AND status NOT IN ('COMPLETED', 'CANCELLED');
+
+UPDATE tasks
+SET status = 'FAILED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id IN (SELECT root_task_id FROM workflow_runs WHERE id LIKE 'legacy-workflow-%' AND status = 'FAILED')
+  AND status NOT IN ('COMPLETED', 'CANCELLED');
+
+UPDATE tasks
+SET status = 'CANCELLED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id IN (SELECT root_task_id FROM workflow_runs WHERE id LIKE 'legacy-workflow-%' AND status = 'CANCELLED')
+  AND status <> 'COMPLETED';
+
+INSERT INTO task_events (id, task_id, event_type, actor, details)
+SELECT
+  'legacy-root-completed-' || root_task_id,
+  root_task_id,
+  'WORKFLOW_COMPLETED',
+  'SYSTEM',
+  'Legacy AI Manager subtasks were already completed before workflow migration.'
+FROM workflow_runs
+WHERE id LIKE 'legacy-workflow-%' AND status = 'COMPLETED';
