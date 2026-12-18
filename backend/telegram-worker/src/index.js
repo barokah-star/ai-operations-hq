@@ -216,6 +216,8 @@ async function approveTask(env, chatId, short) {
   if (!rows.results?.length) return "Tugas tidak ditemukan.";
   if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
   const task = rows.results[0];
+  const workflow = await env.DB.prepare("SELECT w.status FROM workflow_run_tasks wrt JOIN workflow_runs w ON w.id = wrt.workflow_id WHERE wrt.task_id = ? LIMIT 1").bind(task.id).first();
+  if (workflow && workflow.status !== "WAITING_OWNER") return "Workflow tidak sedang menunggu persetujuan Owner (status " + workflow.status + ").";
   if (task.status !== "WAITING_INPUT") return "Tugas tidak sedang menunggu persetujuan Owner.";
   const review = await env.DB.prepare("SELECT id, outcome FROM task_reviews WHERE task_id = ? ORDER BY created_at DESC LIMIT 1").bind(task.id).first();
   if (!review || review.outcome !== "NEEDS_OWNER_REVIEW") return "Persetujuan ditolak. Jalankan /review dan pastikan hasilnya NEEDS_OWNER_REVIEW.";
@@ -232,6 +234,8 @@ async function rejectTask(env, chatId, input) {
   if (!rows.results?.length) return "Tugas tidak ditemukan.";
   if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
   const task = rows.results[0];
+  const workflow = await env.DB.prepare("SELECT w.status FROM workflow_run_tasks wrt JOIN workflow_runs w ON w.id = wrt.workflow_id WHERE wrt.task_id = ? LIMIT 1").bind(task.id).first();
+  if (workflow && workflow.status !== "WAITING_OWNER") return "Workflow tidak sedang menunggu keputusan Owner (status " + workflow.status + ").";
   if (task.status !== "WAITING_INPUT") return "Tugas tidak sedang menunggu pemeriksaan Owner.";
   await env.DB.prepare("UPDATE tasks SET status = 'REVISION', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'WAITING_INPUT'").bind(task.id).run();
   await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'OWNER_REVISION_REQUESTED', 'OWNER', ?)").bind(crypto.randomUUID(), task.id, reason.slice(0, 1000)).run();
@@ -438,8 +442,8 @@ async function recordWorkflowWaitingOwner(env, taskId) {
   const membership = await env.DB.prepare("SELECT workflow_id, task_role FROM workflow_run_tasks WHERE task_id = ? LIMIT 1").bind(taskId).first();
   if (!membership || membership.task_role !== "SUBTASK") return;
   await env.DB.batch([
-    env.DB.prepare("UPDATE workflow_runs SET status = 'WAITING_OWNER', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'RUNNING'").bind(membership.workflow_id),
-    env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'WAITING_OWNER', 'SYSTEM', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({task_id:taskId,gate:'OWNER_REVIEW'}))
+    env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) SELECT ?, ?, 'WAITING_OWNER', 'SYSTEM', 'SYSTEM', ? WHERE EXISTS (SELECT 1 FROM workflow_runs WHERE id = ? AND status = 'RUNNING')").bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({task_id:taskId,gate:'OWNER_REVIEW'}), membership.workflow_id),
+    env.DB.prepare("UPDATE workflow_runs SET status = 'WAITING_OWNER', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'RUNNING'").bind(membership.workflow_id)
   ]);
 }
 async function recordWorkflowTaskCompleted(env, taskId) {
