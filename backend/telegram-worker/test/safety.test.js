@@ -389,6 +389,7 @@ test("Workflow Engine foundation adds explicit runs, membership, dependencies, a
   assert.ok(migration.includes("ROW_NUMBER() OVER"));
   assert.ok(migration.includes("LAG(t.id)"));
   assert.ok(migration.includes("Imported from existing AI Manager plan"));
+  assert.ok(migration.includes("status IN ('IN_PROGRESS', 'READY')"));
 });
 
 test("Workflow Engine protects workspace isolation and dependency integrity", async () => {
@@ -496,6 +497,7 @@ test("Dispatch and execution both enforce workflow dependency gates", () => {
   const executeEnd = source.indexOf("async function costReport", executeStart);
   const execute = source.slice(executeStart, executeEnd);
   assert.match(execute, /workflowGuard\(env, task\.id\)/);
+  assert.match(execute, /workflow_status === "READY" && task.status === "READY"/);
 });
 
 test("Owner approval, rejection, failure, and cancellation synchronize workflow lifecycle", () => {
