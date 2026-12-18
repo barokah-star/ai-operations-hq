@@ -530,7 +530,7 @@ test("Scheduler starts paused and only materializes tasks behind an explicit fea
   assert.ok(source.includes("export async function runDueSchedules"));
   assert.ok(source.includes("LIMIT 10"));
   const runnerStart = source.indexOf("export async function runDueSchedules");
-  const runnerEnd = source.indexOf("function scheduleHelpText", runnerStart);
+  const runnerEnd = source.indexOf("async function handleMessage", runnerStart);
   const runner = source.slice(runnerStart, runnerEnd);
   assert.ok(!runner.includes("executeTask("));
   assert.ok(!runner.includes("fetch("));
