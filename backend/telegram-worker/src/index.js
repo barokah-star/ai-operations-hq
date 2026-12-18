@@ -1070,6 +1070,7 @@ function scheduleHelpText() {
 }
 
 async function scheduleCommand(env, chatId, input) {
+  if (!env.OWNER_CHAT_ID || String(chatId) !== String(env.OWNER_CHAT_ID)) return "Scheduler hanya tersedia untuk Owner setelah OWNER_CHAT_ID dikonfigurasi.";
   const parts = input.trim().split(/\s+/);
   const action = (parts.shift() || "help").toLowerCase();
   if (action === "help") return scheduleHelpText();
