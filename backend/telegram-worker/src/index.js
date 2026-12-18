@@ -81,7 +81,8 @@ function helpText() {
     "/verifylog <id> - Lihat riwayat verifikasi",
     "/tasks - Lihat 10 tugas terbaru",
     "/agents - Lihat daftar AI Agent terdaftar",
-    "/orchestrate <id> - AI Manager memecah tugas menjadi sub-tugas (butuh AI gratis aktif)",
+    "/orchestrate <id> - AI Manager membuat workflow berurutan (butuh provider yang diizinkan)",
+    "/workflow <id> - Lihat status, progres, dan Agent workflow"
     "/dispatch <id> - Tugaskan pekerjaan ke Agent yang sesuai",
     "/execute <id> - Jalankan tugas oleh Agent (butuh API AI)",
     "/provider - Lihat konfigurasi provider AI (tanpa membuka secret)",
@@ -220,6 +221,7 @@ async function approveTask(env, chatId, short) {
   if (!review || review.outcome !== "NEEDS_OWNER_REVIEW") return "Persetujuan ditolak. Jalankan /review dan pastikan hasilnya NEEDS_OWNER_REVIEW.";
   await env.DB.prepare("UPDATE tasks SET status = 'COMPLETED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'WAITING_INPUT'").bind(task.id).run();
   await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'OWNER_APPROVED', 'OWNER', ?)").bind(crypto.randomUUID(), task.id, "review=" + review.id).run();
+  await recordWorkflowTaskCompleted(env, task.id);
   return "✅ Tugas " + shortId(task.id) + " disetujui Owner dan ditandai COMPLETED. Ini keputusan Owner, bukan klaim QC otomatis PASS.";
 }
 
@@ -233,6 +235,7 @@ async function rejectTask(env, chatId, input) {
   if (task.status !== "WAITING_INPUT") return "Tugas tidak sedang menunggu pemeriksaan Owner.";
   await env.DB.prepare("UPDATE tasks SET status = 'REVISION', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'WAITING_INPUT'").bind(task.id).run();
   await env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'OWNER_REVISION_REQUESTED', 'OWNER', ?)").bind(crypto.randomUUID(), task.id, reason.slice(0, 1000)).run();
+  await recordWorkflowOwnerRejection(env, task.id, reason);
   return "📝 Tugas " + shortId(task.id) + " dikembalikan untuk revisi.\nAlasan: " + reason.slice(0, 1000);
 }
 
@@ -356,7 +359,10 @@ async function cancelTask(env, chatId, short) {
   const result = await env.DB.prepare(
     "UPDATE tasks SET status = 'CANCELLED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE owner_chat_id = ? AND id LIKE ? AND status IN ('CREATED', 'READY', 'WAITING_INPUT') RETURNING id"
   ).bind(String(chatId), `${short}%`).all();
-  if (result.results?.length === 1) return `Tugas ${shortId(result.results[0].id)} berhasil dibatalkan.`;
+  if (result.results?.length === 1) {
+    await recordWorkflowTaskFailure(env, result.results[0].id, "Task cancelled by Owner", "OWNER");
+    return `Tugas ${shortId(result.results[0].id)} berhasil dibatalkan.`;
+  }
   if (result.results?.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas. Gunakan lebih banyak karakter ID.";
   return "Tugas tidak ditemukan atau statusnya tidak memungkinkan pembatalan.";
 }
@@ -843,6 +849,8 @@ async function executeTask(env, chatId, short) {
   if (!["READY", "REVISION"].includes(task.status) || !task.assigned_agent_id) {
     return "Tugas belum siap dieksekusi. Jalankan /dispatch <id> terlebih dahulu.";
   }
+  const workflowCheck = await workflowGuard(env, task.id);
+  if (!workflowCheck.ok) return "⛔ EKSEKUSI DIBLOKIR\n" + workflowCheck.message;
   const provider = (env.AI_PROVIDER || "unconfigured").toLowerCase();
   if (executionMode === "paid" && provider === "openai") {
     const blocked = await openAIBudgetPreflight(env, task);
@@ -891,6 +899,7 @@ async function executeTask(env, chatId, short) {
     await env.DB.prepare(
       "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_FAILED', 'SYSTEM', ?)"
     ).bind(crypto.randomUUID(), task.id, `run=${runId}; ${message}`).run();
+    await recordWorkflowTaskFailure(env, task.id, message);
     return `❌ Eksekusi gagal. Run: ${shortId(runId)}\n${message}\n\nTugas ditandai FAILED.`;
   }
 }
@@ -1082,6 +1091,9 @@ async function handleMessage(update, env) {
         break;
       case "/orchestrate":
         reply = args ? await orchestrateTask(env, chatId, args.split(/\s+/)[0]) : "Format: /orchestrate <id>";
+        break;
+      case "/workflow":
+        reply = args ? await workflowStatus(env, chatId, args.split(/\s+/)[0]) : "Format: /workflow <id>";
         break;
       case "/dispatch":
         reply = args ? await dispatchTask(env, chatId, args.split(/\s+/)[0]) : "Format: /dispatch <id>";
