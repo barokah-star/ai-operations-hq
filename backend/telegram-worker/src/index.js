@@ -636,6 +636,9 @@ async function dispatchTask(env, chatId, short) {
   }
   const guard = await workflowGuard(env, task.id);
   if (!guard.ok) return "⛔ DISPATCH DIBLOKIR\n" + guard.message;
+  if (guard.workflow && task.status === "READY") {
+    return "Tugas workflow ini sudah didispatch. Jalankan /execute setelah semua prasyarat selesai, atau gunakan /workflow untuk memeriksa status.";
+  }
   const agentId = task.assigned_agent_id || chooseAgent(task.workspace, task.instruction);
   const agent = await env.DB.prepare(
     "SELECT id, name FROM agents WHERE id = ? AND status = 'ACTIVE'"
@@ -876,6 +879,9 @@ async function executeTask(env, chatId, short) {
   }
   const workflowCheck = await workflowGuard(env, task.id);
   if (!workflowCheck.ok) return "⛔ EKSEKUSI DIBLOKIR\n" + workflowCheck.message;
+  if (workflowCheck.workflow && workflowCheck.workflow.workflow_status !== "RUNNING") {
+    return "⛔ EKSEKUSI DIBLOKIR\nWorkflow belum berstatus RUNNING. Dispatch tugas ini terlebih dahulu setelah Owner menyelesaikan gate sebelumnya.";
+  }
   const provider = (env.AI_PROVIDER || "unconfigured").toLowerCase();
   if (executionMode === "paid" && provider === "openai") {
     const blocked = await openAIBudgetPreflight(env, task);
