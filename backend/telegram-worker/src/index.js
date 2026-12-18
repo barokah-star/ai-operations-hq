@@ -1113,7 +1113,7 @@ async function scheduleCommand(env, chatId, input) {
   return scheduleHelpText();
 }
 
-async function runDueSchedules(env, now = new Date()) {
+export async function runDueSchedules(env, now = new Date()) {
   if (env.SCHEDULER_ENABLED !== "true" || !env.DB) return { disabled: true, created: 0 };
   const due = await env.DB.prepare("SELECT id,owner_chat_id,workspace,instruction,interval_minutes,next_run_at FROM schedules WHERE status='ACTIVE' AND next_run_at<=? ORDER BY next_run_at LIMIT 10").bind(now.toISOString()).all();
   let created = 0;
