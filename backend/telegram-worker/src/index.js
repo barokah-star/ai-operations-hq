@@ -463,6 +463,11 @@ async function recordWorkflowTaskCompleted(env, taskId) {
       env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'COMPLETED', 'SYSTEM', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({completed_subtasks:progress.completed,total_subtasks:progress.total})),
       env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'WORKFLOW_COMPLETED', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.root_task_id, "Semua sub-tugas telah diselesaikan dan disetujui Owner.")
     ]);
+  } else {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE workflow_runs SET status = 'READY', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'WAITING_OWNER'").bind(membership.workflow_id),
+      env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'READY', 'SYSTEM', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({after_owner_approval:true,completed_subtasks:progress.completed,total_subtasks:progress.total}))
+    ]);
   }
 }
 
@@ -482,8 +487,13 @@ async function recordWorkflowTaskFailure(env, taskId, reason, actorType = "SYSTE
 async function recordWorkflowOwnerRejection(env, taskId, reason) {
   const membership = await env.DB.prepare("SELECT workflow_id, task_role FROM workflow_run_tasks WHERE task_id = ? LIMIT 1").bind(taskId).first();
   if (!membership || membership.task_role !== "SUBTASK") return;
-  await env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'OWNER_REJECTED', 'OWNER', 'OWNER', ?)")
-    .bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({task_id:taskId,reason:String(reason || "").slice(0,900)})).run();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'OWNER_REJECTED', 'OWNER', 'OWNER', ?)")
+      .bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({task_id:taskId,reason:String(reason || "").slice(0,900)})),
+    env.DB.prepare("UPDATE workflow_runs SET status = 'READY', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'WAITING_OWNER'").bind(membership.workflow_id),
+    env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'READY', 'SYSTEM', 'SYSTEM', ?)")
+      .bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({after_owner_rejection:true,task_id:taskId}))
+  ]);
 }
 
 async function workflowStatus(env, chatId, short) {
@@ -894,6 +904,7 @@ async function executeTask(env, chatId, short) {
     await env.DB.prepare(
       "INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'EXECUTION_SUCCEEDED', ?, ?)"
     ).bind(crypto.randomUUID(), task.id, task.agent_name, `run=${runId}; provider=${output.provider}; model=${output.model}`).run();
+    await recordWorkflowWaitingOwner(env, task.id);
     return `🟡 Eksekusi tugas ${shortId(task.id)} berhasil oleh ${task.agent_name}, tetapi menunggu pemeriksaan Owner.\nStatus: WAITING_INPUT\nProvider: ${output.provider}\nModel: ${output.model}\n\nHASIL:\n${output.result.slice(0, 3000)}\n\nJalankan /criteria dan /review sebelum tugas dinyatakan selesai.`;
   } catch (error) {
     console.error("AI execution failed:", error);
