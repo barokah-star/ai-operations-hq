@@ -422,7 +422,7 @@ test("Workflow Engine foundation does not enable scheduler, retries, or provider
   assert.match(spec, /Existing capabilities retained/);
   assert.match(spec, /Dependency cycles are rejected/);
   assert.match(spec, /automatic retries/);
-  assert.match(spec, /existing provider and cost-controller checks remain in force/);
+  assert.match(spec, /Existing provider and cost-controller checks remain in force/);
 });
 
 
