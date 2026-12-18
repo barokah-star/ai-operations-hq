@@ -405,6 +405,9 @@ test("Workflow Engine preserves lifecycle and assignment audit records", async (
   assert.ok(migration.includes("trg_task_assignment_events_no_delete"));
   assert.ok(migration.includes("trg_task_dependencies_immutable"));
   assert.ok(migration.includes("trg_task_dependencies_no_delete"));
+  assert.ok(migration.includes("trg_workflow_run_tasks_no_update"));
+  assert.ok(migration.includes("trg_workflow_run_tasks_no_delete"));
+  assert.ok(migration.includes("trg_workflow_runs_identity_immutable"));
 });
 
 test("Workflow Engine foundation does not enable scheduler, retries, or provider execution", async () => {
