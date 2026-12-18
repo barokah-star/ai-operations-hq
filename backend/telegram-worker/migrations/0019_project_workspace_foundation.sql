@@ -77,7 +77,6 @@ CREATE TABLE IF NOT EXISTS project_resources (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   CHECK ((locator_type='METADATA_ONLY' AND external_url IS NULL) OR
          (locator_type='EXTERNAL_URL' AND external_url IS NOT NULL AND length(trim(external_url)) BETWEEN 1 AND 2048)),
-  CHECK (source_memory_id IS NULL OR source_task_id IS NULL OR source_artifact_id IS NULL)
 );
 
 CREATE TABLE IF NOT EXISTS project_events (
