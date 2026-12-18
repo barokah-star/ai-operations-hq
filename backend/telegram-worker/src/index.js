@@ -484,6 +484,13 @@ async function recordWorkflowTaskFailure(env, taskId, reason, actorType = "SYSTE
     return;
   }
   if (membership.task_role !== "SUBTASK") return;
+  if (actorType === "OWNER") {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'CANCELLED', 'OWNER', 'OWNER', ?)").bind(crypto.randomUUID(), membership.workflow_id, details),
+      env.DB.prepare("UPDATE workflow_runs SET status = 'CANCELLED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status IN ('READY', 'RUNNING', 'WAITING_OWNER', 'FAILED')").bind(membership.workflow_id)
+    ]);
+    return;
+  }
   await env.DB.batch([
     env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'TASK_FAILED', ?, ?, ?)").bind(crypto.randomUUID(), membership.workflow_id, actorType, actorType, details),
     env.DB.prepare("UPDATE workflow_runs SET status = 'FAILED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status IN ('READY', 'RUNNING', 'WAITING_OWNER')").bind(membership.workflow_id),
