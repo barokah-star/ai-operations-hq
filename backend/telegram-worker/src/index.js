@@ -406,6 +406,90 @@ export function chooseAgent(workspace, instruction) {
 }
 
 
+
+async function workflowGuard(env, taskId) {
+  const membership = await env.DB.prepare(
+    "SELECT wrt.workflow_id, wrt.task_role, w.status AS workflow_status, w.root_task_id FROM workflow_run_tasks wrt JOIN workflow_runs w ON w.id = wrt.workflow_id WHERE wrt.task_id = ? ORDER BY w.created_at DESC LIMIT 1"
+  ).bind(taskId).first();
+  if (!membership) return { ok: true, workflow: null };
+  if (membership.task_role === "ROOT") {
+    return { ok: false, message: "Tugas ini adalah wadah/root workflow. Dispatch sub-tugasnya, bukan root." };
+  }
+  if (!["READY", "RUNNING"].includes(membership.workflow_status)) {
+    return { ok: false, message: "Workflow belum dapat dijalankan (status " + membership.workflow_status + "). Periksa /workflow <id>." };
+  }
+  const blockers = await env.DB.prepare(
+    "SELECT t.id, t.title, t.status FROM task_dependencies d JOIN tasks t ON t.id = d.depends_on_task_id WHERE d.workflow_id = ? AND d.task_id = ? AND t.status <> 'COMPLETED' ORDER BY t.created_at"
+  ).bind(membership.workflow_id, taskId).all();
+  if (blockers.results?.length) {
+    const details = blockers.results.map(x => shortId(x.id) + " " + x.status + ": " + x.title).join("; ");
+    return { ok: false, message: "Tugas tertahan oleh dependency yang belum COMPLETED: " + details + ". Selesaikan dan setujui prasyarat lebih dahulu." };
+  }
+  return { ok: true, workflow: membership };
+}
+
+async function recordWorkflowTaskCompleted(env, taskId) {
+  const membership = await env.DB.prepare(
+    "SELECT wrt.workflow_id, wrt.task_role, w.root_task_id FROM workflow_run_tasks wrt JOIN workflow_runs w ON w.id = wrt.workflow_id WHERE wrt.task_id = ? LIMIT 1"
+  ).bind(taskId).first();
+  if (!membership || membership.task_role !== "SUBTASK") return;
+  const now = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'OWNER_APPROVED', 'OWNER', 'OWNER', ?)").bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({task_id:taskId})),
+    env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'TASK_COMPLETED', 'SYSTEM', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({task_id:taskId,approval:"OWNER"}))
+  ]);
+  const progress = await env.DB.prepare(
+    "SELECT COUNT(*) AS total, SUM(CASE WHEN t.status = 'COMPLETED' THEN 1 ELSE 0 END) AS completed, SUM(CASE WHEN t.status IN ('FAILED', 'CANCELLED') THEN 1 ELSE 0 END) AS blocked FROM workflow_run_tasks wrt JOIN tasks t ON t.id = wrt.task_id WHERE wrt.workflow_id = ? AND wrt.task_role = 'SUBTASK'"
+  ).bind(membership.workflow_id).first();
+  if (Number(progress?.blocked || 0) > 0) return;
+  if (Number(progress?.total || 0) > 0 && Number(progress?.completed || 0) === Number(progress.total)) {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE workflow_runs SET status = 'COMPLETED', completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status IN ('RUNNING', 'WAITING_OWNER')").bind(membership.workflow_id),
+      env.DB.prepare("UPDATE tasks SET status = 'COMPLETED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status NOT IN ('COMPLETED', 'CANCELLED')").bind(membership.root_task_id),
+      env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'COMPLETED', 'SYSTEM', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({completed_subtasks:progress.completed,total_subtasks:progress.total})),
+      env.DB.prepare("INSERT INTO task_events (id, task_id, event_type, actor, details) VALUES (?, ?, 'WORKFLOW_COMPLETED', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.root_task_id, "Semua sub-tugas telah diselesaikan dan disetujui Owner.")
+    ]);
+  }
+}
+
+async function recordWorkflowTaskFailure(env, taskId, reason, actorType = "SYSTEM") {
+  const membership = await env.DB.prepare(
+    "SELECT wrt.workflow_id, wrt.task_role FROM workflow_run_tasks wrt WHERE wrt.task_id = ? LIMIT 1"
+  ).bind(taskId).first();
+  if (!membership || membership.task_role !== "SUBTASK") return;
+  const details = JSON.stringify({task_id:taskId,reason:String(reason || "").slice(0,900)});
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'TASK_FAILED', ?, ?, ?)").bind(crypto.randomUUID(), membership.workflow_id, actorType, actorType, details),
+    env.DB.prepare("UPDATE workflow_runs SET status = 'FAILED', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status IN ('READY', 'RUNNING', 'WAITING_OWNER')").bind(membership.workflow_id),
+    env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'FAILED', 'SYSTEM', 'SYSTEM', ?)").bind(crypto.randomUUID(), membership.workflow_id, details)
+  ]);
+}
+
+async function recordWorkflowOwnerRejection(env, taskId, reason) {
+  const membership = await env.DB.prepare("SELECT workflow_id, task_role FROM workflow_run_tasks WHERE task_id = ? LIMIT 1").bind(taskId).first();
+  if (!membership || membership.task_role !== "SUBTASK") return;
+  await env.DB.prepare("INSERT INTO workflow_events (id, workflow_id, event_type, actor_type, actor_id, details_json) VALUES (?, ?, 'OWNER_REJECTED', 'OWNER', 'OWNER', ?)")
+    .bind(crypto.randomUUID(), membership.workflow_id, JSON.stringify({task_id:taskId,reason:String(reason || "").slice(0,900)})).run();
+}
+
+async function workflowStatus(env, chatId, short) {
+  const tasks = await env.DB.prepare("SELECT id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
+  if (!tasks.results?.length) return "Tugas tidak ditemukan.";
+  if (tasks.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
+  const taskId = tasks.results[0].id;
+  const workflow = await env.DB.prepare(
+    "SELECT w.* FROM workflow_runs w LEFT JOIN workflow_run_tasks wrt ON wrt.workflow_id = w.id WHERE w.root_task_id = ? OR wrt.task_id = ? ORDER BY w.created_at DESC LIMIT 1"
+  ).bind(taskId, taskId).first();
+  if (!workflow) return "Workflow belum dibuat untuk tugas ini. Gunakan /orchestrate <id> setelah AI Manager aktif.";
+  const rows = await env.DB.prepare(
+    "SELECT wrt.task_role, wrt.step_order, t.id, t.title, t.status, t.assigned_agent_id, a.name AS agent_name FROM workflow_run_tasks wrt JOIN tasks t ON t.id = wrt.task_id LEFT JOIN agents a ON a.id = t.assigned_agent_id WHERE wrt.workflow_id = ? ORDER BY wrt.step_order"
+  ).bind(workflow.id).all();
+  const lines = (rows.results || []).map(x => (x.task_role === "ROOT" ? "ROOT" : "Langkah " + x.step_order) + " · " + x.status + (x.agent_name ? " · " + x.agent_name : "") + "\\n" + shortId(x.id) + " " + x.title);
+  const done = (rows.results || []).filter(x => x.task_role === "SUBTASK" && x.status === "COMPLETED").length;
+  const total = (rows.results || []).filter(x => x.task_role === "SUBTASK").length;
+  return "🧭 WORKFLOW " + shortId(workflow.id) + "\\nStatus: " + workflow.status + "\\nProgress: " + done + "/" + total + " sub-tugas selesai\\nWorkspace: " + workflow.workspace + "\\n\\n" + lines.join("\\n\\n");
+}
+
 async function orchestrateTask(env, chatId, short) {
   if (!env.AI_API_KEY || !env.AI_MODEL) return "AI Manager belum dikonfigurasi. Tidak ada API dipanggil.";
   const executionMode = (env.AI_EXECUTION_MODE || "disabled").toLowerCase();
