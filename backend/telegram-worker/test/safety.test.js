@@ -567,8 +567,8 @@ test("Runtime tool resolver enforces Agent status, workspace, permission scope, 
   const { resolveAgentTools } = await import("../src/index.js");
   const rows = [
     {id:"tool-task-read",slug:"task_read",name:"Read Task",description:"Read task",handler_key:"TASK_READ",execution_mode:"READ_ONLY",required_scope:"READ",approval_required:0,status:"ACTIVE",assignment_id:"grant-1",assignment_status:"ACTIVE"},
-    {id:"tool-artifact-draft-create",slug:"artifact_draft_create",name:"Draft Artifact",description:"Create draft",handler_key:"ARTIFACT_DRAFT_CREATE",execution_mode:"DRAFT_WRITE",required_scope:"DRAFT",approval_required:1,status:"PAUSED",assignment_id:"grant-2",assignment_status:"ACTIVE"},
-    {id:"tool-external-publish",slug:"external_publish",name:"Publish",description:"External",handler_key:"DISABLED",execution_mode:"EXTERNAL_ACTION",required_scope:"EXTERNAL_ACTION",approval_required:1,status:"PAUSED",assignment_id:"grant-3",assignment_status:"ACTIVE"}
+    {id:"tool-artifact-draft-create",slug:"artifact_draft_create",name:"Draft Artifact",description:"Create draft",handler_key:"ARTIFACT_DRAFT_CREATE",execution_mode:"DRAFT_WRITE",required_scope:"DRAFT",approval_required:1,status:"ACTIVE",assignment_id:"grant-2",assignment_status:"ACTIVE"},
+    {id:"tool-external-publish",slug:"external_publish",name:"Publish",description:"External",handler_key:"DISABLED",execution_mode:"EXTERNAL_ACTION",required_scope:"EXTERNAL_ACTION",approval_required:1,status:"ACTIVE",assignment_id:"grant-3",assignment_status:"ACTIVE"}
   ];
   const makeEnv = (agent) => ({DB:{prepare(sql){return {bind(){return {
     first:async()=>agent,
