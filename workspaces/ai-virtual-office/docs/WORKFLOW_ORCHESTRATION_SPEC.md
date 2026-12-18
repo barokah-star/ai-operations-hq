@@ -55,6 +55,6 @@ Add an explicit, auditable workflow layer around the existing task system. The e
 
 ## Validation and deployment boundary
 - Regression coverage includes the dependency guard's blocked/allowed states and static checks for orchestration persistence, dispatch gating, execution gating, Owner approval, failure, and cancellation paths.
-- A pull-request-only test workflow is included; no deployment job is attached to it.
-- Tests have not yet been observed passing in GitHub Actions for this draft branch.
+- A test-only GitHub Actions workflow runs the Node safety suite and SQLite migration integration check on pull requests and main-branch pushes; it has no deployment job.
+- Latest completed run passed: 36/36 Node tests and the SQLite workflow migration/backfill integration checks.
 - Migration `0016` has not been applied to production and Worker code has not been deployed. Merge/deployment must follow the existing stacked PR approval sequence.
