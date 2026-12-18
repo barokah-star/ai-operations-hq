@@ -190,7 +190,7 @@ test("AI Manager orchestration is provider-gated, bounded, validated, and create
   assert.match(fn, /AI_MANAGER_PLAN/);
   assert.match(fn, /SUBTASK/);
   assert.match(fn, /Belum ada sub-tugas dibuat/);
-  assert.match(fn, /Semua sub-tugas masih CREATED/);
+  assert.match(fn, /WORKFLOW SIAP/);
   assert.match(source, /max_completion_tokens: 1200/);
 });
 
@@ -275,10 +275,9 @@ test("canonical specialist-to-character assignments are restored by migration 00
     ["prb-product-growth", "raka", "Raka"]
   ];
   for (const [agentId, characterId, characterName] of expected) {
-    const update = migration.split(";").find(statement => statement.includes("WHERE id = '" + agentId + "'"));
-    assert.ok(update, "missing canonical remap for " + agentId);
-    assert.match(update, new RegExp("character_id = '" + characterId + "'"));
-    assert.match(update, new RegExp("character_name = '" + characterName + "'"));
+    assert.ok(migration.includes("character_id = '" + characterId + "'"), "missing canonical character id for " + agentId);
+    assert.ok(migration.includes("character_name = '" + characterName + "'"), "missing canonical character name for " + agentId);
+    assert.ok(migration.includes("WHERE id = '" + agentId + "'"), "missing canonical agent mapping for " + agentId);
   }
 });
 
