@@ -9,6 +9,7 @@ on:
       - "workspaces/ai-virtual-office/docs/RUNTIME_TOOL_REGISTRY_SPEC.md"
       - "workspaces/ai-virtual-office/docs/PROJECT_WORKSPACE_SPEC.md"
       - "workspaces/ai-virtual-office/docs/FINANCE_COST_CONTROLLER_SPEC.md"
+      - "workspaces/ai-virtual-office/docs/MONITORING_SECURITY_SPEC.md"
       - ".github/workflows/test-worker.yml"
   push:
     branches: [main]
@@ -45,3 +46,5 @@ jobs:
         run: python test/project_workspace_test.py
       - name: Validate Finance & Cost Controller migration with SQLite
         run: python test/finance_cost_controller_test.py
+      - name: Validate Monitoring & Security migration with SQLite
+        run: python test/monitoring_security_test.py
