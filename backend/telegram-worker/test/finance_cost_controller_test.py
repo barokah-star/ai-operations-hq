@@ -63,6 +63,9 @@ must_fail("INSERT INTO finance_shared_allocations(id,source_expense_id,target_wo
 must_fail("INSERT INTO finance_provider_reconciliations(id,provider_usage_id,workspace,provider,model,period_month,actual_cost_minor) VALUES ('bad-recon','u1','NARA','openai','model-a','2026-12',1)", message="cross-workspace provider reconciliation accepted")
 must_fail("UPDATE finance_expenses SET amount_minor=1 WHERE id='e1'", message="expense amount mutation accepted")
 must_fail("DELETE FROM finance_expenses WHERE id='e1'", message="expense deletion accepted")
-must_fail("DELETE FROM finance_events WHERE id='none'", message="event deletion should be blocked by trigger")
+db.execute("""INSERT INTO finance_events(id,workspace,subject_type,subject_id,event_type)
+ VALUES ('fe1','HQ','EXPENSE','e1','EXPENSE_APPROVED')""")
+must_fail("DELETE FROM finance_events WHERE id='fe1'", message="finance event deletion accepted")
+must_fail("UPDATE finance_events SET event_type='EXPENSE_REJECTED' WHERE id='fe1'", message="finance event update accepted")
 
 print("Finance & Cost Controller SQLite integration checks passed.")
