@@ -34,7 +34,7 @@ db.execute("""UPDATE operational_alerts SET status='ACKNOWLEDGED',
  acknowledged_by='OWNER',acknowledged_at='2026-12-21T10:00:00Z'
  WHERE id='a1'""")
 db.execute("""UPDATE operational_alerts SET occurrence_count=2,
- last_seen_at='2026-12-21T10:05:00Z' WHERE id='a1'""")
+ last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 minute') WHERE id='a1'""")
 db.execute("""INSERT INTO monitoring_events
  (id,workspace,alert_id,event_type,component,details_json)
  VALUES ('m1','HQ','a1','ALERT_ACKNOWLEDGED','telegram-worker','{"actor":"OWNER"}')""")
