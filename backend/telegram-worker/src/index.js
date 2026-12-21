@@ -173,7 +173,7 @@ async function setTaskCriteria(env, chatId, input) {
   return `📌 Kriteria penerimaan disimpan untuk tugas ${shortId(task.id)}:\n` + criteria.map((x,i)=>`${i+1}. ${x}`).join("\n") + "\n\nJalankan /review <id> setelah hasil tugas tersedia.";
 }
 
-async function reviewTask(env, chatId, short) {
+export async function reviewTask(env, chatId, short) {
   const matches = await env.DB.prepare(
     "SELECT id, workspace, title, acceptance_criteria FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
   ).bind(String(chatId), `${short}%`).all();
@@ -213,7 +213,7 @@ async function reviewTask(env, chatId, short) {
     (outcome === "NEEDS_OWNER_REVIEW" ? "\n\nBelum PASS. Owner harus memeriksa hasil terhadap kriteria." : "");
 }
 
-async function approveTask(env, chatId, short) {
+export async function approveTask(env, chatId, short) {
   const rows = await env.DB.prepare("SELECT id, status FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2").bind(String(chatId), short + "%").all();
   if (!rows.results?.length) return "Tugas tidak ditemukan.";
   if (rows.results.length > 1) return "ID terlalu pendek dan cocok dengan beberapa tugas.";
@@ -641,7 +641,7 @@ async function orchestrateTask(env, chatId, short) {
   return "🧭 AI MANAGER: WORKFLOW SIAP\nWorkflow: " + shortId(workflowId) + "\nTugas induk: " + shortId(parent.id) + "\nSub-tugas: " + steps.length + "\nStatus: READY\n\n" + steps.map((step,i) => (i+1) + ". " + step.title + "\n   Spesialis: " + step.specialist + (i ? "\n   Menunggu langkah " + i : "\n   Siap didispatch") + "\n   Kriteria: " + step.acceptance_criteria.join("; ")).join("\n\n") + "\n\nGunakan /workflow " + shortId(parent.id) + " untuk memantau. Dispatch langkah pertama dahulu. Langkah berikutnya otomatis tetap terkunci sampai langkah sebelumnya disetujui Owner.";
 }
 
-async function dispatchTask(env, chatId, short) {
+export async function dispatchTask(env, chatId, short) {
   const matches = await env.DB.prepare(
     "SELECT id, workspace, instruction, status, assigned_agent_id FROM tasks WHERE owner_chat_id = ? AND id LIKE ? LIMIT 2"
   ).bind(String(chatId), `${short}%`).all();
@@ -868,7 +868,7 @@ async function callAIProvider(env, task) {
   };
 }
 
-async function executeTask(env, chatId, short) {
+export async function executeTask(env, chatId, short) {
   if (!env.AI_API_KEY || !env.AI_MODEL) {
     return "⚙️ Mesin eksekusi siap, tetapi provider AI belum dikonfigurasi. Belum ada API yang dipanggil dan tidak ada biaya API. Kita tetap di mode Rp0 sampai Owner menyetujui upgrade.";
   }
