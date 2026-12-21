@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "backend/telegram-worker/**"
+      - "workspaces/ai-virtual-office/**"
       - "workspaces/ai-virtual-office/docs/WORKFLOW_ORCHESTRATION_SPEC.md"
       - "workspaces/ai-virtual-office/docs/SCHEDULER_SPEC.md"
       - "workspaces/ai-virtual-office/docs/RUNTIME_TOOL_REGISTRY_SPEC.md"
@@ -48,3 +49,5 @@ jobs:
         run: python test/finance_cost_controller_test.py
       - name: Validate Monitoring & Security migration with SQLite
         run: python test/monitoring_security_test.py
+      - name: Validate Owner Dashboard data logic
+        run: node --test test/dashboard_live.test.js
