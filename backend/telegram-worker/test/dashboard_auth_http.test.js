@@ -61,7 +61,7 @@ test("dashboard HTTP route rejects an untrusted Origin before processing session
 test("dashboard HTTP route rejects missing and non-Owner Telegram sessions", async () => {
   const missing = await worker.fetch(request(""), env());
   assert.equal(missing.status, 401);
-  assert.equal((await missing.json()).reason, "malformed");
+  assert.equal((await missing.json()).reason, "missing_configuration");
 
   const otherUser = await worker.fetch(request(await signedInitData("111111")), env());
   assert.equal(otherUser.status, 401);
