@@ -1080,7 +1080,7 @@ export async function resolveAgentTools(env, agentId, workspace) {
   let workspaces = [];
   try { workspaces = JSON.parse(agent.workspaces || "[]"); } catch {}
   if (!workspaces.includes(workspace)) return { agent_id: agentId, allowed: [], blocked: ["Agent is not authorized for this workspace."] };
-  const rows = await env.DB.prepare("SELECT t.id,t.slug,t.name,t.description,t.handler_key,t.execution_mode,t.required_scope,t.approval_required,t.status,a.id AS assignment_id,a.status AS assignment_status FROM agent_tool_assignments a JOIN runtime_tools t ON t.id=a.tool_id WHERE a.agent_id=? ORDER BY t.slug").bind(agentId).all();
+  const rows = await env.DB.prepare("SELECT t.id,t.slug,t.name,t.description,t.handler_key,t.execution_mode,t.required_scope,t.approval_required,t.status,t.input_schema_json,t.output_schema_json,a.id AS assignment_id,a.status AS assignment_status FROM agent_tool_assignments a JOIN runtime_tools t ON t.id=a.tool_id WHERE a.agent_id=? ORDER BY t.slug").bind(agentId).all();
   const allowed = [];
   const blocked = [];
   for (const tool of rows.results || []) {
@@ -1097,9 +1097,152 @@ export async function resolveAgentTools(env, agentId, workspace) {
       blocked.push(tool.slug + ": Agent permission scope is insufficient.");
       continue;
     }
-    allowed.push({ id:tool.id, slug:tool.slug, name:tool.name, description:tool.description, handler_key:tool.handler_key, execution_mode:tool.execution_mode, assignment_id:tool.assignment_id });
+    allowed.push({ id:tool.id, slug:tool.slug, name:tool.name, description:tool.description, handler_key:tool.handler_key, execution_mode:tool.execution_mode, input_schema_json:tool.input_schema_json, output_schema_json:tool.output_schema_json, assignment_id:tool.assignment_id });
   }
   return { agent_id:agentId, allowed, blocked };
+}
+
+
+function validateToolInput(schema, value, path = "input") {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return "Tool schema is invalid.";
+  if (schema.type === "object") {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return path + " must be an object.";
+    for (const key of schema.required || []) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) return path + "." + key + " is required.";
+    }
+    for (const [key, item] of Object.entries(value)) {
+      const property = schema.properties?.[key];
+      if (!property) {
+        if (schema.additionalProperties === false) return path + "." + key + " is not allowed.";
+        continue;
+      }
+      const error = validateToolInput(property, item, path + "." + key);
+      if (error) return error;
+    }
+    return null;
+  }
+  if (schema.type === "string") {
+    if (typeof value !== "string") return path + " must be a string.";
+    if (schema.maxLength !== undefined && value.length > schema.maxLength) return path + " is too long.";
+    if (schema.enum && !schema.enum.includes(value)) return path + " is not an allowed value.";
+    return null;
+  }
+  if (schema.type === "integer") {
+    if (!Number.isInteger(value)) return path + " must be an integer.";
+    if (schema.minimum !== undefined && value < schema.minimum) return path + " is below the minimum.";
+    if (schema.maximum !== undefined && value > schema.maximum) return path + " exceeds the maximum.";
+    return null;
+  }
+  if (schema.type === "number") return typeof value === "number" && Number.isFinite(value) ? null : path + " must be a number.";
+  if (schema.type === "boolean") return typeof value === "boolean" ? null : path + " must be a boolean.";
+  return null;
+}
+
+export async function getAgentToolDefinitions(env, agentId, workspace) {
+  const resolved = await resolveAgentTools(env, agentId, workspace);
+  return resolved.allowed.map(tool => {
+    let parameters = {};
+    try { parameters = JSON.parse(tool.input_schema_json || "{}"); } catch {}
+    return {
+      name: tool.slug,
+      description: tool.description,
+      parameters,
+      tool_id: tool.id,
+      assignment_id: tool.assignment_id,
+      handler_key: tool.handler_key
+    };
+  });
+}
+
+export async function executeAgentTool(env, context, toolName, input = {}) {
+  const agentId = String(context?.agentId || "");
+  const workspace = String(context?.workspace || "").toUpperCase();
+  const ownerChatId = String(context?.ownerChatId || "");
+  if (!agentId || !["HQ", "PRB", "NARA"].includes(workspace) || !ownerChatId) {
+    return { ok: false, error: "Agent execution context is incomplete." };
+  }
+
+  const resolved = await resolveAgentTools(env, agentId, workspace);
+  const tool = resolved.allowed.find(item => item.slug === toolName);
+  if (!tool) return { ok: false, error: "Tool is not assigned, active, or permitted for this Agent and workspace." };
+
+  let schema = {};
+  try { schema = JSON.parse(tool.input_schema_json || "{}"); } catch {
+    return { ok: false, error: "Tool input schema is invalid." };
+  }
+  const validationError = validateToolInput(schema, input);
+  if (validationError) return { ok: false, error: validationError };
+
+  const targetTaskId = typeof input.task_id === "string" ? input.task_id : (context.taskId || null);
+  const startedAt = new Date().toISOString();
+  let result;
+  let status = "SUCCEEDED";
+  let errorMessage = "";
+  try {
+    switch (tool.handler_key) {
+      case "TASK_READ": {
+        const task = await env.DB.prepare(
+          "SELECT id,workspace,title,instruction,status,priority,assigned_agent_id,created_at,updated_at FROM tasks WHERE id=? AND workspace=? AND owner_chat_id=? LIMIT 1"
+        ).bind(input.task_id, workspace, ownerChatId).first();
+        if (!task) throw new Error("Task not found in the Agent workspace.");
+        result = { task };
+        break;
+      }
+      case "TASK_LIST": {
+        if (input.workspace && input.workspace !== workspace) throw new Error("Cross-workspace task access is denied.");
+        const limit = Math.max(1, Math.min(20, Number(input.limit || 10)));
+        const rows = await env.DB.prepare(
+          "SELECT id,title,status,priority,assigned_agent_id,created_at,updated_at FROM tasks WHERE owner_chat_id=? AND workspace=? ORDER BY created_at DESC LIMIT ?"
+        ).bind(ownerChatId, workspace, limit).all();
+        result = { tasks: rows.results || [] };
+        break;
+      }
+      case "WORKFLOW_STATUS": {
+        const task = await env.DB.prepare(
+          "SELECT id FROM tasks WHERE id=? AND workspace=? AND owner_chat_id=? LIMIT 1"
+        ).bind(input.task_id, workspace, ownerChatId).first();
+        if (!task) throw new Error("Task not found in the Agent workspace.");
+        const workflow = await env.DB.prepare(
+          "SELECT w.id,w.root_task_id,w.workspace,w.status,w.created_at,w.updated_at FROM workflow_run_tasks wrt JOIN workflow_runs w ON w.id=wrt.workflow_id WHERE wrt.task_id=? AND w.workspace=? ORDER BY w.created_at DESC LIMIT 1"
+        ).bind(task.id, workspace).first();
+        if (!workflow) throw new Error("No workflow is associated with this task.");
+        const steps = await env.DB.prepare(
+          "SELECT t.id,t.title,t.status,wrt.step_order FROM workflow_run_tasks wrt JOIN tasks t ON t.id=wrt.task_id WHERE wrt.workflow_id=? ORDER BY wrt.step_order"
+        ).bind(workflow.id).all();
+        result = { workflow, steps: steps.results || [] };
+        break;
+      }
+      case "ARTIFACT_LIST": {
+        const task = await env.DB.prepare(
+          "SELECT id FROM tasks WHERE id=? AND workspace=? AND owner_chat_id=? LIMIT 1"
+        ).bind(input.task_id, workspace, ownerChatId).first();
+        if (!task) throw new Error("Task not found in the Agent workspace.");
+        const artifacts = await env.DB.prepare(
+          "SELECT id,title,status,created_at,content_sha256 FROM task_artifacts WHERE task_id=? ORDER BY created_at DESC LIMIT 10"
+        ).bind(task.id).all();
+        result = { artifacts: artifacts.results || [] };
+        break;
+      }
+      default:
+        throw new Error("No runtime handler is implemented for this tool.");
+    }
+  } catch (error) {
+    status = "FAILED";
+    errorMessage = String(error?.message || error).slice(0, 1800);
+    result = null;
+  }
+
+  const summary = result ? JSON.stringify(result).slice(0, 4000) : "";
+  const executionId = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO tool_execution_records (id,task_id,agent_id,tool_id,assignment_id,status,actor_type,input_summary,output_summary,error_message,started_at,completed_at) VALUES (?,?,?,?,?,?,'AGENT',?,?,?,?,?)"
+  ).bind(
+    executionId, targetTaskId, agentId, tool.id, tool.assignment_id, status,
+    JSON.stringify(input).slice(0, 2000), summary, errorMessage, startedAt, new Date().toISOString()
+  ).run();
+
+  if (status !== "SUCCEEDED") return { ok: false, executionId, error: errorMessage };
+  return { ok: true, executionId, result };
 }
 
 async function toolsCommand(env, chatId, agentId = "") {
