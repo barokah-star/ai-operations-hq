@@ -1,4 +1,5 @@
 import { githubDraftStatus, createGithubDraft } from "./github-drafts.js";
+import { fetchIndodax24hTicker, fetchIndodaxDepth, fetchIndodaxTrades } from "./indodax-public.js";
 
 const API = "https://api.telegram.org";
 
@@ -1584,6 +1585,29 @@ async function handleDashboardApi(request, env, url) {
 
   if (request.method === "GET" && url.pathname === "/api/session") {
     return apiJson({ ok: true, owner: auth.user, service: "AI Operations HQ", database: "connected" });
+  }
+  if (request.method === "GET" && url.pathname === "/api/trading/market") {
+    const symbol = String(url.searchParams.get("symbol") || "BTCIDR").toUpperCase();
+    if (symbol !== "BTCIDR") return apiJson({ error: "unsupported_symbol", allowed: ["BTCIDR"] }, 400);
+    const options = env.INDODAX_FETCH ? { fetchImpl: env.INDODAX_FETCH } : {};
+    try {
+      const [ticker, depth, trades] = await Promise.all([
+        fetchIndodax24hTicker(symbol, options),
+        fetchIndodaxDepth(symbol, { ...options, limit: 20 }),
+        fetchIndodaxTrades(symbol, { ...options, limit: 20 }),
+      ]);
+      return apiJson({
+        source: "INDODAX",
+        symbol,
+        fetched_at: new Date().toISOString(),
+        ticker,
+        order_book: depth,
+        recent_trades: trades,
+      });
+    } catch (error) {
+      const reason = String(error?.message || "market_data_unavailable").slice(0, 120);
+      return apiJson({ error: "market_data_unavailable", reason, source: "INDODAX", symbol }, 502);
+    }
   }
   if (request.method === "GET" && url.pathname === "/api/trading/status") {
     const state = await env.DB.prepare(
