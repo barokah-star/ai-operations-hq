@@ -52,8 +52,10 @@ Remaining:
 ## 2A. Multi-source market intelligence layer
 
 - [x] Define source roles and authority hierarchy in architecture.
-- [x] Implement first INDODAX public market adapter: 24-hour ticker endpoint, strict symbol validation, numeric normalization, source/ingestion timestamps, and freshness rejection.
-- [ ] Extend INDODAX adapter with pair metadata, order book, recent trades, and historical candles.
+- [x] Implement INDODAX public 24-hour ticker adapter with strict symbol validation, numeric normalization, source/ingestion timestamps, and freshness rejection.
+- [x] Add order-book depth adapter with bid/ask ordering checks, crossed-book rejection, spread calculation, and explicit ingestion-only timestamp quality.
+- [x] Add recent-trades adapter with trade ID/field validation, newest-first validation, source timestamp freshness checks, and bounded request limits.
+- [ ] Add pair metadata and historical candles.
 - [ ] Implement one global reference provider (CoinGecko or CoinMarketCap) for market cap, global volume, dominance, and asset metadata.
 - [ ] Add stable asset/pair mapping and quote-currency conversion records.
 - [ ] Persist source timestamps, ingestion timestamps, raw references, and normalized observations.
@@ -61,7 +63,7 @@ Remaining:
 - [ ] Add official news / exchange announcement ingestion with publication time and source URL.
 - [ ] Add derivatives and on-chain providers only after their usefulness and API terms are validated.
 
-The first adapter uses INDODAX Trade API 2.0 public `GET /api/v2/ticker/24hr`. The documented public API does not require API-key authentication; ticker values include last/bid/ask, 24-hour high/low/volume, and `closeTime` in milliseconds. The adapter currently fetches one requested symbol and rejects malformed, mismatched, future-dated, or stale responses. It is a data-ingestion component only and has no order or account capability.
+The INDODAX Trade API 2.0 public adapters use `GET /api/v2/ticker/24hr`, `GET /api/v2/depth`, and `GET /api/v2/trades`. Public endpoints do not require API-key authentication. Ticker and trade timestamps are validated in milliseconds. The depth response has no exchange timestamp in the documented payload, so the adapter explicitly marks its timestamp quality as ingestion-only rather than pretending it can verify source age. The adapters reject malformed, stale, mismatched, unsorted, or crossed data. They are ingestion components only and have no order or account capability.
 
 Source authority:
 - INDODAX governs executable price, local order book, and account/order records for INDODAX pairs.
