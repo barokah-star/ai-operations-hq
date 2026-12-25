@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07130f">
+<title>Trading AI | AI Operations HQ</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#07130f;--panel:#10231b;--line:#28543e;--mint:#9cf2c6;--text:#e9f7ee;--muted:#9bb6a5}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#164d35 0,transparent 55%),var(--bg);color:var(--text);font:14px system-ui,sans-serif;padding:18px}
+main{max-width:760px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:12px}.top small,.muted,small{color:var(--muted)}
+h1{font-size:23px;margin:5px 0}.eyebrow{font-size:11px;letter-spacing:1.5px;color:var(--mint)}
+.card{background:linear-gradient(145deg,#13291f,#0d1d16);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.metric{background:#0b1b13;border:1px solid var(--line);border-radius:12px;padding:13px}.metric b{display:block;font-size:17px;margin-top:7px}
+.tag{border:1px solid var(--line);border-radius:20px;padding:7px 10px;color:var(--mint);font-size:11px}
+.notice{border-left:3px solid #d8b76b;padding:10px 12px;background:#241f12;color:#f0dfb5;border-radius:5px;font-size:12px;line-height:1.5}
+button{border:1px solid var(--line);background:#123322;color:var(--mint);border-radius:10px;padding:10px 13px;font:inherit}
+a{color:var(--mint)}.error{color:#ffb6a8}
+@media(max-width:440px){.grid{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body><main>
+<header class="top"><div><div class="eyebrow">AI OPERATIONS HQ / WORKSPACE</div><h1>Trading AI</h1><small>Owner control · Research & risk monitoring</small></div><span class="tag" id="connection">Memuat status…</span></header>
+<section class="card"><div class="eyebrow">WORKSPACE STATE</div><div class="grid" style="margin-top:12px">
+<div class="metric">Mode aktif<b id="mode">Belum terbaca</b></div>
+<div class="metric">Connector<b id="connector">Belum terbaca</b></div>
+<div class="metric">Status koneksi<b id="connectorStatus">Belum terbaca</b></div>
+<div class="metric">Live execution<b id="live">Belum terbaca</b></div>
+</div></section>
+<section class="card"><h2 style="font-size:16px;margin:0 0 10px">Account overview</h2>
+<p class="muted" id="accountNote">Saldo, equity, posisi, dan P&amp;L belum tersedia. Dashboard tidak menampilkan angka simulasi sebagai data akun.</p>
+<div class="grid">
+<div class="metric">Equity<b>Belum terhubung</b></div>
+<div class="metric">Available balance<b>Belum terhubung</b></div>
+<div class="metric">Realized P&amp;L<b>Belum ada data</b></div>
+<div class="metric">Unrealized P&amp;L<b>Belum ada data</b></div>
+</div></section>
+<section class="card"><h2 style="font-size:16px;margin:0 0 10px">Safety state</h2>
+<div class="notice">Research-only. Belum ada exchange credential, account data, atau jalur order yang diaktifkan. Live trading tetap terkunci.</div>
+<p class="muted" id="updated">Update: menunggu API</p><button id="refresh">Perbarui status</button>
+</section>
+<p class="muted" id="message">Buka melalui Telegram Mini App agar sesi Owner dapat diverifikasi.</p>
+<p><a href="../ai-virtual-office/">Kembali ke AI Operations HQ</a></p>
+</main>
+<script>
+const API="https://ai-operations-hq.pksrbtbarokah.workers.dev";
+const $=id=>document.getElementById(id);
+async function refresh(){
+ $("connection").textContent="Memeriksa…";
+ try{
+  const initData=window.Telegram?.WebApp?.initData||"";
+  if(!initData)throw new Error("Buka halaman ini melalui tombol Menu bot Telegram.");
+  const response=await fetch(API+"/api/trading/status",{cache:"no-store",headers:{"X-Telegram-Init-Data":initData}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.reason||data.error||("HTTP "+response.status));
+  $("mode").textContent=data.mode;
+  $("connector").textContent=data.connector.id;
+  $("connectorStatus").textContent=data.connector.status;
+  $("live").textContent=data.live.enabled?"Enabled":"Disabled";
+  $("updated").textContent="Update: "+(data.updated_at||"tidak tersedia");
+  $("connection").textContent="Owner terverifikasi";
+  $("message").textContent="Status workspace berasal dari Worker dan D1.";
+ }catch(error){
+  $("connection").textContent="Tidak terhubung";
+  $("message").className="error";
+  $("message").textContent=error.message;
+ }
+}
+window.Telegram?.WebApp?.ready();window.Telegram?.WebApp?.expand();
+$("refresh").addEventListener("click",refresh);refresh();
+</script>
+</body></html>
