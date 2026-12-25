@@ -1,56 +1,59 @@
 # Trading AI Implementation Plan
 
-**Workspace:** `TRADING_AI`  
-**Status:** Planning baseline  
+**Workspace:** `TRADING_AI`
+**Status:** Read-only foundation added on isolated feature branch
 **Execution principle:** one verified component at a time
 
 ## 0. Repository and integration baseline
 
 - [x] Create isolated feature branch.
-- [x] Confirm existing HQ README and workspace integration map.
-- [x] Confirm current direction: reuse Cloudflare Worker + D1; do not create parallel backend/database/task manager.
-- [x] Define Trading AI workspace boundaries.
-- [x] Document architecture and security baseline.
-- [ ] Inspect current Worker migrations, authorization, agent registry, and deployment configuration before coding.
-- [ ] Inspect existing AI Virtual Office frontend structure and route/navigation conventions.
+- [x] Confirm existing HQ Worker + D1 architecture.
+- [x] Audit existing Telegram WebApp Owner authentication and dashboard API.
+- [x] Audit GitHub Pages assembly workflow.
+- [x] Confirm existing task/workspace enums are limited to HQ, PRB, NARA.
+- [x] Add isolated Trading AI state migration with RESEARCH-only defaults.
+- [x] Add authenticated read-only `GET /api/trading/status`.
+- [x] Add initial Trading AI mobile dashboard with explicit unavailable-data states.
+- [x] Add authentication and default-state tests.
+- [ ] Run full Worker test suite and migration checks in CI.
+- [ ] Review and merge the feature branch.
+- [ ] Deploy Worker migration/API and GitHub Pages only after review.
 
 ## 1. Workspace foundation
 
-Deliverables:
-- Workspace registration using existing HQ conventions.
-- Workspace-scoped configuration and permissions.
-- Trading-specific event and audit categories.
-- Explicit mode state: RESEARCH / PAPER / LIVE.
-- LIVE disabled by default.
+Current deliverables:
+- Dedicated `trading_workspace_state` table.
+- Default mode `RESEARCH`.
+- INDODAX connector status `NOT_CONFIGURED`.
+- Live execution disabled.
+- No account credentials, balances, positions, or orders stored.
+- Trading state remains separate from existing HQ, PRB, and NARA task enums.
 
 Acceptance:
-- Existing PRB and Nara workflows continue unchanged.
-- Trading records cannot be read or modified by unrelated workspace agents.
-- No duplicate orchestrator, task manager, agent registry, or approval ledger is introduced.
+- Existing PRB and Nara workflows remain unchanged.
+- Trading status endpoint requires authenticated Owner session.
+- No live execution path is exposed.
 
-## 2. Owner dashboard and chat
+## 2. Owner dashboard
 
-Deliverables:
-- Trading AI page in existing AI Virtual Office.
-- Summary cards for equity, available balance, realized/unrealized P&L, positions, and connection state.
-- Agent/strategy status and recent decision log.
-- Read-only admin chat connected to authenticated backend query tools.
-- Loading, empty, stale-data, disconnected, and error states.
+Current deliverables:
+- Separate mobile-first Trading AI page.
+- Workspace mode, connector ID/status, and live-enabled state.
+- Explicit placeholders for unavailable account balance and P&L.
+- Authenticated read-only Worker API integration.
 
-Acceptance:
-- All account figures originate from provider data or persisted trading ledger.
-- UI shows source and update time.
-- Chat cannot execute orders or reveal credentials.
-- Existing dashboard behavior remains intact.
+Remaining:
+- Account snapshot contract and read-only INDODAX adapter.
+- Source timestamp, data freshness, and account reconciliation.
+- Positions, orders, fees, realized/unrealized P&L.
+- Read-only admin chat grounded in persisted and provider-sourced data.
 
 ## 3. Market data and research engine
 
-Deliverables:
-- First connector candidate: INDODAX market data.
+- INDODAX market data adapter.
 - Market metadata and minimum order constraints.
 - Timestamp and freshness checks.
-- Market regime features and strategy signal interface.
-- Data-quality monitoring.
+- Strategy signal interface and data-quality monitoring.
 
 Acceptance:
 - Invalid/stale data blocks signals.
@@ -59,7 +62,6 @@ Acceptance:
 
 ## 4. Quantitative and strategy research
 
-Deliverables:
 - Versioned strategy interface.
 - Reproducible backtest runner.
 - Fee/slippage-aware performance metrics.
@@ -74,7 +76,6 @@ Acceptance:
 
 ## 5. Paper trading
 
-Deliverables:
 - Simulated order and fill ledger.
 - Paper portfolio and balance.
 - Order lifecycle simulation.
@@ -89,7 +90,6 @@ Acceptance:
 
 ## 6. Risk gateway and execution adapter
 
-Deliverables:
 - Connector contract.
 - INDODAX account-read adapter.
 - Permission verification checklist.
@@ -106,53 +106,20 @@ Acceptance:
 
 ## 7. Restricted live pilot
 
-Prerequisites: all release gates in SECURITY_AND_RISK.md must pass.
-
-Deliverables:
-- One verified spot connector.
-- Owner-funded dedicated account.
-- Small fixed notional cap.
-- No leverage or derivatives.
-- Daily reporting and incident alerts.
-- Immediate Owner kill switch.
-
-Acceptance:
-- Test orders and fills reconcile with provider records.
-- Net P&L includes fees.
-- No withdrawal/transfer capability is granted.
-- Owner can stop new orders and revoke credentials.
+Prerequisites: all release gates in `SECURITY_AND_RISK.md` must pass. Live trading is not part of the current implementation.
 
 ## 8. Later connectors
 
-### MT5 / Forex
-Do not start until a specific broker is selected and verified for:
-- Account eligibility and local regulatory status.
-- Python/terminal compatibility.
-- Automated trading permission.
-- Minimum lot, margin, spread, commissions, and swap.
-- Broker-side withdrawal controls.
-- Demo account and test environment.
+MT5/Forex and Indonesian equities remain deferred until a named provider, eligible account type, documented API, and test environment are verified.
 
-### Indonesian equities
-Do not mark supported until a named broker provides an accessible, documented order API for the relevant retail account type and the integration is tested. Market-data API access alone is not order execution.
+## 9. Schedule
 
-## 9. Estimated schedule
+The previous 3–6 week estimate remains indicative only. The current delivered scope is documentation plus read-only workspace status foundation, not a trading MVP or exchange integration.
 
-Indicative calendar estimate, subject to repository condition, provider access, and test results:
+## 10. Next actions
 
-- Foundation and codebase audit: 2–4 days.
-- Dashboard/chat integration: 3–6 days.
-- Market data and strategy research: 5–8 days.
-- Backtesting and paper trading: 5–8 days.
-- Risk gateway and connector integration: 4–8 days.
-- Verification and controlled pilot preparation: 3–7 days.
-
-Estimated MVP path: approximately 3–6 weeks. This is not a commitment to enable live trading within that period; provider access and release gates may extend the schedule.
-
-## 10. Current next actions
-
-1. Audit the current Worker code and D1 migrations for workspace and auth extension points.
-2. Audit the existing AI Virtual Office frontend.
-3. Propose the smallest additive schema migration.
-4. Implement workspace registration and read-only dashboard API first.
-5. Add tests before any exchange credentials or execution code.
+1. Run Worker tests and validate migration 0022.
+2. Add INDODAX public market-data adapter with freshness checks.
+3. Design the read-only private account adapter without exposing credentials.
+4. Persist verified account snapshots and reconcile provider timestamps.
+5. Build quantitative research and paper-trading ledger before any order execution work.
