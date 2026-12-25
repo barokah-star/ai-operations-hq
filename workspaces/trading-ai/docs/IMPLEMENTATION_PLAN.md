@@ -1,7 +1,7 @@
 # Trading AI Implementation Plan
 
 **Workspace:** `TRADING_AI`
-**Status:** Read-only foundation added on isolated feature branch
+**Status:** Read-only foundation and first INDODAX public ticker adapter added on isolated feature branch
 **Execution principle:** one verified component at a time
 
 ## 0. Repository and integration baseline
@@ -15,7 +15,8 @@
 - [x] Add authenticated read-only `GET /api/trading/status`.
 - [x] Add initial Trading AI mobile dashboard with explicit unavailable-data states.
 - [x] Add authentication and default-state tests.
-- [ ] Run full Worker test suite and migration checks in CI.
+- [x] Add first INDODAX public 24-hour ticker adapter and deterministic tests.
+- [ ] Run full Worker test suite and migration checks in CI for the latest commit.
 - [ ] Review and merge the feature branch.
 - [ ] Deploy Worker migration/API and GitHub Pages only after review.
 
@@ -43,22 +44,24 @@ Current deliverables:
 - Authenticated read-only Worker API integration.
 
 Remaining:
-- Account snapshot contract and read-only INDODAX adapter.
+- Account snapshot contract and read-only INDODAX private-account adapter.
 - Source timestamp, data freshness, and account reconciliation.
 - Positions, orders, fees, realized/unrealized P&L.
 - Read-only admin chat grounded in persisted and provider-sourced data.
 
-
 ## 2A. Multi-source market intelligence layer
 
 - [x] Define source roles and authority hierarchy in architecture.
-- [ ] Implement INDODAX public market adapter: pair metadata, ticker, order book, trades, and candles.
+- [x] Implement first INDODAX public market adapter: 24-hour ticker endpoint, strict symbol validation, numeric normalization, source/ingestion timestamps, and freshness rejection.
+- [ ] Extend INDODAX adapter with pair metadata, order book, recent trades, and historical candles.
 - [ ] Implement one global reference provider (CoinGecko or CoinMarketCap) for market cap, global volume, dominance, and asset metadata.
 - [ ] Add stable asset/pair mapping and quote-currency conversion records.
 - [ ] Persist source timestamps, ingestion timestamps, raw references, and normalized observations.
-- [ ] Add stale-data, outlier, missing-field, and cross-source discrepancy checks.
+- [ ] Add outlier, missing-field, and cross-source discrepancy checks.
 - [ ] Add official news / exchange announcement ingestion with publication time and source URL.
 - [ ] Add derivatives and on-chain providers only after their usefulness and API terms are validated.
+
+The first adapter uses INDODAX Trade API 2.0 public `GET /api/v2/ticker/24hr`. The documented public API does not require API-key authentication; ticker values include last/bid/ask, 24-hour high/low/volume, and `closeTime` in milliseconds. The adapter currently fetches one requested symbol and rejects malformed, mismatched, future-dated, or stale responses. It is a data-ingestion component only and has no order or account capability.
 
 Source authority:
 - INDODAX governs executable price, local order book, and account/order records for INDODAX pairs.
@@ -142,12 +145,13 @@ MT5/Forex and Indonesian equities remain deferred until a named provider, eligib
 
 ## 9. Schedule
 
-The previous 3–6 week estimate remains indicative only. The current delivered scope is documentation plus read-only workspace status foundation, not a trading MVP or exchange integration.
+The previous 3–6 week estimate remains indicative only. The current delivered scope is documentation, read-only workspace status foundation, and a tested public ticker adapter. It is not yet a complete market-data service or trading MVP.
 
 ## 10. Next actions
 
-1. Run Worker tests and validate migration 0022.
-2. Add INDODAX public market-data adapter with freshness checks.
-3. Design the read-only private account adapter without exposing credentials.
-4. Persist verified account snapshots and reconcile provider timestamps.
-5. Build quantitative research and paper-trading ledger before any order execution work.
+1. Extend INDODAX public ingestion to order book and recent trades, then historical candles.
+2. Add one global reference feed for market cap and dominance.
+3. Add dedicated D1 storage for raw observations and normalized market snapshots.
+4. Expose an authenticated read-only market-data endpoint to the Trading AI dashboard.
+5. Design the read-only private account adapter only after secret storage and permission handling are verified.
+6. Build quantitative research and paper-trading ledger before any order execution work.
