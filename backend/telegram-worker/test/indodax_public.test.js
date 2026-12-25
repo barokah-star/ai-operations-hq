@@ -143,9 +143,9 @@ test("normalizes recent trades with source timestamps and rejects stale trades",
 
 test("rejects trades returned out of newest-first order", () => {
   assert.throws(() => normalizeIndodaxTrades([
-    { id: 1, price: "100", qty: "1", quoteQty: "100", time: NOW - 1000, isBestMatch: true },
-    { id: 2, price: "101", qty: "1", quoteQty: "101", time: NOW - 2000, isBestMatch: true },
     { id: 3, price: "99", qty: "1", quoteQty: "99", time: NOW - 3000, isBestMatch: true },
+    { id: 2, price: "101", qty: "1", quoteQty: "101", time: NOW - 2000, isBestMatch: true },
+    { id: 1, price: "100", qty: "1", quoteQty: "100", time: NOW - 1000, isBestMatch: true },
   ], { symbol: "BTCIDR", receivedAt: NOW }), /INDODAX_TRADES_NOT_NEWEST_FIRST/);
 });
 
