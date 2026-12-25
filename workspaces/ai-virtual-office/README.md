@@ -1,15 +1,6 @@
 # AI Virtual Office
 
-Owner dashboard for the existing AI Operations HQ serving PRB AI Company × Nara Quiet Studio.
-
-## Product direction
-
-Functional first, visual later. This is not a new backend or a replacement Telegram bot. It is the mobile-first command and monitoring interface for the operational system already in this repository.
-
-Owner device: Samsung Galaxy Note20.
-Existing command channel: Telegram HQ Bot.
-Existing backend of record: Cloudflare Worker in `backend/telegram-worker/`.
-Existing operational database: Cloudflare D1.
+Owner dashboard for the existing AI Operations HQ, serving PRB AI Company × Nara Quiet Studio and providing a link to the independent Trading AI workspace.
 
 ## Existing infrastructure to preserve
 
@@ -21,17 +12,13 @@ Existing operational database: Cloudflare D1.
 
 ## Current app state
 
-The frontend at `index.html` is a mobile-first prototype. It bootstraps the Telegram WebApp SDK, but task/agent/chat/monitoring content still contains demo data and is not connected to the Worker API.
-
-The Worker currently handles operational commands through Telegram's `POST /telegram` webhook. Its public `GET /` route is a health response. The inspected Worker does not yet expose an authenticated REST API for dashboard data/actions. The Mini App must not call the Telegram webhook directly.
+The frontend is a mobile-first prototype with some live Worker integration. The Worker exposes authenticated routes for Owner session, Agent registry, task listing, task details, and task creation. The AI Manager chat UI remains a task-creation interface, not a general conversational AI assistant. Some office, monitoring, and report views still contain demo or limited-scope content.
 
 ## Integration architecture
 
-The existing Worker + D1 remain the single source of truth. Add authenticated dashboard API routes to that Worker, reusing its existing database and business logic. Then connect the frontend to those routes.
+The existing Worker + D1 remain the source of truth. The browser uses Telegram WebApp Init Data to authenticate to the Worker. The Worker validates the signature and Owner identity and restricts requests to the exact GitHub Pages origin.
 
 Do not create a second task manager, agent registry, approval ledger, or production database. Do not expose bot tokens, webhook secrets, Owner identifiers, provider API keys, or GitHub tokens in browser code.
-
-The separate FastAPI + SQLite scaffold has been retired because it was not used by the existing deployment path. It must not be reintroduced as a parallel production backend without an explicit architecture decision.
 
 ## AI and cost policy
 
@@ -39,19 +26,11 @@ The separate FastAPI + SQLite scaffold has been retired because it was not used 
 - Maintain an explicit provider/model allowlist and quota guards.
 - Never call paid model IDs or silently fall back to paid services.
 - If free quota is exhausted, pause/queue the task and report the limit.
-- Keep sensitive PRB/customer/personal data away from providers until data-use and retention terms are reviewed.
 - No paid hosting, API, storage, subscription, or billing without separate explicit Owner approval.
 
-## Development order
+## Current limitations
 
-1. Verify the existing Worker deployment, Telegram `/status`, D1 migrations, and GitHub Actions deployment status.
-2. Test the existing Worker command/task/execution functions and safety tests.
-3. Add secure dashboard REST routes to the existing Worker.
-4. Replace frontend demo data with live Worker API responses and add loading/error/offline states.
-5. Configure one verified free-tier model and run a non-sensitive end-to-end task.
-6. Validate parity between Telegram and dashboard.
-7. Resume optional Three.js/3D polish only after operations work.
-
-## Explicitly deferred
-
-3D room polish, Blender assets, character rigging/animation, and complex autonomous workflows. They are not required for the first useful release.
+- AI Manager chat is not yet a general LLM conversation.
+- Monitoring currently summarizes registry/task data, not full runtime telemetry.
+- Account/finance reporting is not a complete financial ledger.
+- Trading AI is a separate workspace and does not alter PRB/Nara task workspace constraints.

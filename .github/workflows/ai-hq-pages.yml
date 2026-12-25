@@ -6,6 +6,7 @@ on:
     paths:
       - "workspaces/prb/barokahos/**"
       - "workspaces/ai-virtual-office/**"
+      - "workspaces/trading-ai/**"
       - ".github/workflows/ai-hq-pages.yml"
   workflow_dispatch:
 
@@ -33,9 +34,10 @@ jobs:
 
       - name: Assemble combined website
         run: |
-          mkdir -p _site/workspaces/prb _site/workspaces/ai-virtual-office
+          mkdir -p _site/workspaces/prb _site/workspaces/ai-virtual-office _site/workspaces/trading-ai
           cp -R workspaces/prb/barokahos _site/workspaces/prb/barokahos
           cp -R workspaces/ai-virtual-office/. _site/workspaces/ai-virtual-office/
+          cp -R workspaces/trading-ai/. _site/workspaces/trading-ai/
           cat > _site/index.html <<'EOF'
           <!doctype html>
           <html lang="id">
@@ -59,7 +61,8 @@ jobs:
             <p>Satu pusat akses untuk aplikasi operasional dan kantor virtual AI.</p>
             <section class="apps">
               <a href="./workspaces/prb/barokahos/"><b>BarokahOS</b><p>Sistem operasional Pangkas Rambut Barokah.</p><span class="go">Buka aplikasi →</span></a>
-              <a href="./workspaces/ai-virtual-office/"><b>AI Virtual Office</b><p>Prototype kantor virtual, AI Chat, Task Board, dan monitoring.</p><span class="go">Buka prototype →</span></a>
+              <a href="./workspaces/ai-virtual-office/"><b>AI Virtual Office</b><p>Owner command center untuk AI Operations HQ.</p><span class="go">Buka aplikasi →</span></a>
+              <a href="./workspaces/trading-ai/"><b>Trading AI</b><p>Riset, paper trading, dan monitoring dengan mode aman.</p><span class="go">Buka workspace →</span></a>
             </section>
           </main></body></html>
           EOF

@@ -1585,6 +1585,20 @@ async function handleDashboardApi(request, env, url) {
   if (request.method === "GET" && url.pathname === "/api/session") {
     return apiJson({ ok: true, owner: auth.user, service: "AI Operations HQ", database: "connected" });
   }
+  if (request.method === "GET" && url.pathname === "/api/trading/status") {
+    const state = await env.DB.prepare(
+      "SELECT id, mode, connector_id, connector_status, live_enabled, updated_at FROM trading_workspace_state WHERE id='TRADING_AI'"
+    ).first();
+    if (!state) return apiJson({ error: "trading_workspace_not_initialized" }, 503);
+    return apiJson({
+      workspace: state.id,
+      mode: state.mode,
+      connector: { id: state.connector_id, status: state.connector_status },
+      live: { enabled: state.live_enabled === 1 },
+      updated_at: state.updated_at,
+      account: { available: false, reason: "connector_not_configured" }
+    });
+  }
   if (request.method === "GET" && url.pathname === "/api/agents") {
     const rows = await env.DB.prepare("SELECT id, name, role, description, status, department, mission, permission_scope, kpis, character_id, character_name, character_visual_identity FROM agents ORDER BY character_name, name").all();
     return apiJson({ agents: rows.results || [] });

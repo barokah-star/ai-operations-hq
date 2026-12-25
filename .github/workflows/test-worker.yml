@@ -49,5 +49,7 @@ jobs:
         run: python test/finance_cost_controller_test.py
       - name: Validate Monitoring & Security migration with SQLite
         run: python test/monitoring_security_test.py
+      - name: Validate Trading AI workspace migration with SQLite
+        run: python test/trading_workspace_migration_test.py
       - name: Validate Owner Dashboard data logic
         run: node --test test/dashboard_live.test.js
