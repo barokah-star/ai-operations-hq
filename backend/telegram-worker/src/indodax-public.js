@@ -48,7 +48,8 @@ export function normalizeIndodax24hTicker(payload, {
   const baseVolume = Number(ticker.volume);
   const quoteVolume = Number(ticker.quoteVolume);
   const changePercent = Number(ticker.priceChangePercent);
-  if (![baseVolume, quoteVolume, changePercent].every(Number.isFinite) ||
+  const priceChange = Number(ticker.priceChange);
+  if (![baseVolume, quoteVolume, changePercent, priceChange].every(Number.isFinite) ||
       baseVolume < 0 || quoteVolume < 0) {
     throw new Error("INDODAX_INVALID_VOLUME_OR_CHANGE");
   }
@@ -66,7 +67,7 @@ export function normalizeIndodax24hTicker(payload, {
     lowPrice: finitePositive(ticker.lowPrice, "lowPrice"),
     baseVolume,
     quoteVolume,
-    priceChange: Number(ticker.priceChange),
+    priceChange,
     priceChangePercent: changePercent,
     sourceTimestamp,
     receivedAt,
