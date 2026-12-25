@@ -42,7 +42,7 @@ export function normalizeCoinGeckoGlobal(payload, { receivedAt = Date.now() } = 
 
 export async function fetchCoinGeckoGlobal({ apiKey, fetchImpl = fetch, now = Date.now, timeoutMs = 8000 } = {}) {
   if (typeof apiKey !== "string" || !apiKey.trim()) throw new Error("COINGECKO_API_KEY_NOT_CONFIGURED");
-  const response = await fetchImpl(new URL("/global", BASE_URL).toString(), {
+  const response = await fetchImpl(new URL("global", BASE_URL + "/").toString(), {
     method: "GET",
     headers: { accept: "application/json", "x-cg-demo-api-key": apiKey.trim() },
     signal: AbortSignal.timeout(timeoutMs),
