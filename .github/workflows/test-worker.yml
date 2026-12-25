@@ -1,0 +1,53 @@
+name: Test AI Operations HQ Worker
+
+on:
+  pull_request:
+    paths:
+      - "backend/telegram-worker/**"
+      - "workspaces/ai-virtual-office/**"
+      - "workspaces/ai-virtual-office/docs/WORKFLOW_ORCHESTRATION_SPEC.md"
+      - "workspaces/ai-virtual-office/docs/SCHEDULER_SPEC.md"
+      - "workspaces/ai-virtual-office/docs/RUNTIME_TOOL_REGISTRY_SPEC.md"
+      - "workspaces/ai-virtual-office/docs/PROJECT_WORKSPACE_SPEC.md"
+      - "workspaces/ai-virtual-office/docs/FINANCE_COST_CONTROLLER_SPEC.md"
+      - "workspaces/ai-virtual-office/docs/MONITORING_SECURITY_SPEC.md"
+      - ".github/workflows/test-worker.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/telegram-worker/**"
+      - ".github/workflows/test-worker.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/telegram-worker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install
+      - name: Check Worker JavaScript syntax
+        run: node --check src/index.js
+      - name: Run worker safety and integrity tests
+        run: npm test
+      - name: Validate workflow migration and legacy backfill with SQLite
+        run: python test/workflow_migration_test.py
+      - name: Validate scheduler migration with SQLite
+        run: python test/scheduler_migration_test.py
+      - name: Validate runtime tool registry migration with SQLite
+        run: python test/runtime_tool_registry_test.py
+      - name: Validate Project Workspace migration with SQLite
+        run: python test/project_workspace_test.py
+      - name: Validate Finance & Cost Controller migration with SQLite
+        run: python test/finance_cost_controller_test.py
+      - name: Validate Monitoring & Security migration with SQLite
+        run: python test/monitoring_security_test.py
+      - name: Validate Owner Dashboard data logic
+        run: node --test test/dashboard_live.test.js
