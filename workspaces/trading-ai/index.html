@@ -28,6 +28,25 @@ a{color:var(--mint)}.error{color:#ffb6a8}
 <div class="metric">Status koneksi<b id="connectorStatus">Belum terbaca</b></div>
 <div class="metric">Live execution<b id="live">Belum terbaca</b></div>
 </div></section>
+<section class="card">
+<h2 style="font-size:16px;margin:0 0 10px">INDODAX market · BTC/IDR</h2>
+<div class="grid">
+<div class="metric">Harga terakhir<b id="marketPrice">Belum dimuat</b></div>
+<div class="metric">Perubahan 24 jam<b id="marketChange">Belum dimuat</b></div>
+<div class="metric">Bid / Ask<b id="marketBidAsk">Belum dimuat</b></div>
+<div class="metric">Spread<b id="marketSpread">Belum dimuat</b></div>
+</div>
+<p class="muted" id="marketMeta">Data pasar publik, bukan saldo akun.</p>
+<div class="notice" id="marketNotice">Belum ada data pasar yang diambil.</div>
+<h3 style="font-size:14px;margin:14px 0 8px">Order book teratas</h3>
+<div class="grid">
+<div class="metric">Bids<b id="marketBids">Belum dimuat</b></div>
+<div class="metric">Asks<b id="marketAsks">Belum dimuat</b></div>
+</div>
+<h3 style="font-size:14px;margin:14px 0 8px">Transaksi terbaru</h3>
+<div id="marketTrades" class="muted">Belum dimuat</div>
+<button id="refreshMarket" style="margin-top:12px">Ambil data pasar</button>
+</section>
 <section class="card"><h2 style="font-size:16px;margin:0 0 10px">Account overview</h2>
 <p class="muted" id="accountNote">Saldo, equity, posisi, dan P&amp;L belum tersedia. Dashboard tidak menampilkan angka simulasi sebagai data akun.</p>
 <div class="grid">
@@ -46,6 +65,28 @@ a{color:var(--mint)}.error{color:#ffb6a8}
 <script>
 const API="https://ai-operations-hq.pksrbtbarokah.workers.dev";
 const $=id=>document.getElementById(id);
+function idr(value){return new Intl.NumberFormat("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}).format(value)}
+async function refreshMarket(){
+ $("marketNotice").textContent="Mengambil data publik INDODAX…";
+ try{
+  const initData=window.Telegram?.WebApp?.initData||"";
+  if(!initData)throw new Error("Sesi Owner Telegram diperlukan.");
+  const response=await fetch(API+"/api/trading/market?symbol=BTCIDR",{cache:"no-store",headers:{"X-Telegram-Init-Data":initData}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.reason||data.error||("HTTP "+response.status));
+  const t=data.ticker,b=data.order_book,tr=data.recent_trades;
+  $("marketPrice").textContent=idr(t.lastPrice);
+  $("marketChange").textContent=(t.priceChangePercent>=0?"+":"")+t.priceChangePercent.toFixed(2)+"%";
+  $("marketBidAsk").textContent=idr(t.bidPrice)+" / "+idr(t.askPrice);
+  $("marketSpread").textContent=idr(b.spread)+" ("+b.spreadPercent.toFixed(3)+"%)";
+  $("marketBids").textContent=b.bids.slice(0,5).map(x=>idr(x.price)+" · "+x.quantity).join("\n");
+  $("marketAsks").textContent=b.asks.slice(0,5).map(x=>idr(x.price)+" · "+x.quantity).join("\n");
+  $("marketBids").style.whiteSpace="pre-line";$("marketAsks").style.whiteSpace="pre-line";
+  $("marketTrades").textContent=tr.trades.slice(0,5).map(x=>idr(x.price)+" · "+x.quantity+" · "+new Date(x.sourceTimestamp).toLocaleTimeString("id-ID")).join(" | ");
+  $("marketMeta").textContent="Sumber INDODAX · diperbarui "+new Date(data.fetched_at).toLocaleString("id-ID")+" · data publik";
+  $("marketNotice").textContent="Ticker dan transaksi memiliki timestamp sumber tervalidasi. Order book hanya memiliki waktu pengambilan, bukan timestamp exchange.";
+ }catch(error){$("marketNotice").textContent="Data pasar tidak tersedia: "+error.message;}
+}
 async function refresh(){
  $("connection").textContent="Memeriksa…";
  try{
@@ -68,6 +109,6 @@ async function refresh(){
  }
 }
 window.Telegram?.WebApp?.ready();window.Telegram?.WebApp?.expand();
-$("refresh").addEventListener("click",refresh);refresh();
+$("refresh").addEventListener("click",refresh);$("refreshMarket").addEventListener("click",refreshMarket);refresh();refreshMarket();
 </script>
 </body></html>
