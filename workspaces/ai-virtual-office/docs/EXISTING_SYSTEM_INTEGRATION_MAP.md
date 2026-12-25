@@ -1,69 +1,53 @@
 # AI Virtual Office — Existing System Integration Map
 
-Updated: 2026-12-12
+Updated: 2026-12-25
 Decision: adapt the app to the existing AI Operations HQ implementation. Do not rebuild the backend or Telegram gateway.
 
 ## System relationship
 
 AI Virtual Office is the mobile-first Owner dashboard / command surface.
 AI Operations HQ is the existing backend and operational infrastructure.
-Telegram remains the already-built Owner command and notification channel.
+Telegram remains the Owner command and authentication channel.
 
 ## Existing components to preserve
 
-- `backend/telegram-worker/src/index.js`: Cloudflare Worker Telegram webhook, command router, task operations, agent registry, execution commands, quality/recovery commands, artifacts, GitHub draft writer.
-- `backend/telegram-worker/migrations/`: D1 schema migrations, including task execution, cost controls, quality control, bounded repair, verification, and task artifacts.
-- `.github/workflows/deploy-worker.yml`: test, D1 migration, Worker deployment, optional secrets, and Telegram webhook registration.
-- `backend/telegram-worker/test/safety.test.js`: current safety/integrity checks.
-- `workspaces/ai-virtual-office/index.html`: existing mobile-first UI and Telegram WebApp SDK bootstrap. It currently has demo/sample UI data and no backend fetch integration.
-- `workspaces/ai-virtual-office/backend/`: separate FastAPI + SQLite scaffold. This is not the authoritative backend for the existing Telegram Worker deployment and must not be duplicated into the production flow without a deliberate migration decision.
+- `backend/telegram-worker/src/index.js`: Cloudflare Worker Telegram webhook, command router, task operations, agent registry, and authenticated dashboard API.
+- `backend/telegram-worker/migrations/`: D1 schema and incremental migrations.
+- `.github/workflows/deploy-worker.yml`: tests, D1 migrations, Worker deployment, optional secrets, and Telegram webhook registration.
+- `workspaces/ai-virtual-office/index.html` and `dashboard-live.js`: mobile-first dashboard presentation.
+- `backend/telegram-worker/test/`: Worker security, dashboard authentication, and regression tests.
 
-## Integration target
+## Verified dashboard API
 
-Use the existing Cloudflare Worker + D1 as the source of truth for tasks, agents, task runs, events, reviews, artifacts, and cost policy.
+The Worker already exposes these authenticated routes:
+- `GET /api/session`
+- `GET /api/agents`
+- `GET /api/tasks?limit=...`
+- `GET /api/tasks/:id`
+- `POST /api/tasks`
 
-The AI Virtual Office frontend should become a presentation/control layer over that system:
-1. Read task, agent, report, and provider status from authenticated Worker API routes.
-2. Submit task creation and allowed state/dispatch actions to the Worker.
-3. Display execution status, result, QC/review state, and artifacts.
-4. Keep approval and sensitive actions server-side with Owner authorization.
-5. Keep Telegram commands working; the dashboard complements Telegram rather than replacing it.
+Dashboard authentication validates Telegram WebApp Init Data, checks the Owner identity, and restricts browser requests to the configured GitHub Pages origin. Responses use `cache-control: no-store`.
 
-## Important API gap
+## Trading AI integration
 
-The Worker currently exposes Telegram webhook handling at `POST /telegram` and a public health response at `GET /`. Its business operations are currently dispatched from Telegram messages inside `handleMessage`; there is no authenticated dashboard REST API in the inspected Worker source yet.
+Trading AI is an isolated workspace with its own state table and API read surface:
+- `GET /api/trading/status`
+- Initial mode: `RESEARCH`
+- Initial connector: `INDODAX`, status `NOT_CONFIGURED`
+- Live execution: disabled
+- Account figures are unavailable until a read-only exchange connector is implemented and configured.
 
-Do not call the Telegram webhook directly from browser JavaScript. Do not expose `BOT_TOKEN`, `WEBHOOK_SECRET`, `OWNER_CHAT_ID`, provider API keys, or GitHub tokens in the frontend.
+Trading state is deliberately not inserted into the existing `tasks.workspace` or `workspace_registry` enums, which currently support HQ, PRB, and NARA. Trading-specific records must remain in their own schema and must not silently widen or rewrite those established constraints.
 
-The next backend change should add a narrowly scoped, authenticated dashboard API to the existing Worker, reusing the existing D1 functions and authorization model. It should not create a second database or parallel task manager.
+## Security boundaries
 
-## Telegram integration state
+- Do not call the Telegram webhook directly from browser JavaScript.
+- Do not expose `BOT_TOKEN`, `WEBHOOK_SECRET`, `OWNER_CHAT_ID`, provider API keys, or GitHub tokens in frontend code.
+- Exchange credentials must remain server-side and must never be returned by dashboard endpoints.
+- Dashboard status is informational and read-only. It cannot create, approve, or execute orders.
 
-The existing workflow deploys the Worker and calls Telegram `setWebhook` when `BOT_TOKEN` and `WEBHOOK_SECRET` repository secrets are present. The frontend includes Telegram WebApp SDK bootstrap code. These facts confirm implementation/configuration paths, not live deployment health. Verify live status separately using Telegram `/status` and the Worker health endpoint.
+## Deployment notes
 
-## AI provider integration
-
-AI execution already has a provider adapter path in the Worker. Preserve it and adapt it to the Owner's free-tier-only rule:
-- Allow only exact model IDs verified as free at configuration time.
-- Reject provider/model combinations outside the allowlist.
-- Do not set OpenAI or another paid provider as an implicit default.
-- Never enable paid fallback or billing.
-- If a free quota is exhausted, return a clear paused/limited state and retain the task for later.
-- Review the current execution mode and cost-policy checks before enabling a provider.
-
-## Implementation order
-
-1. Verify current Worker deployment, Telegram `/status`, D1 migrations, and current GitHub Actions status.
-2. Review and test existing Worker task/execution functions and safety tests.
-3. Add authenticated REST endpoints to the existing Worker for the dashboard. Keep all secrets server-side.
-4. Replace frontend demo data with calls to those endpoints; add loading, empty, error, and disconnected states.
-5. Configure one verified free-tier AI model and run a non-sensitive end-to-end test.
-6. Retain Telegram as a working parallel control surface; validate task/result parity between Telegram and dashboard.
-
-## Explicitly do not do
-
-- Do not recreate Telegram bot/webhook.
-- Do not replace Cloudflare D1 with the separate FastAPI SQLite scaffold.
-- Do not create a second task manager, agent registry, or approval ledger.
-- Do not redesign or build the 3D office before core operations work.
-- Do not enable any paid provider, paid fallback, or paid infrastructure.
+- GitHub Pages workflow now includes `workspaces/trading-ai/**` and assembles the Trading AI page.
+- The Worker route and D1 migration require the Worker deployment workflow to run before the page can return live workspace status.
+- Changes on this feature branch are not live until separately reviewed, merged, and deployed. No production deployment is implied by repository commits.
