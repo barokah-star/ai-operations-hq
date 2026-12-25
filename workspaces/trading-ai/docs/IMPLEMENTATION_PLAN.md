@@ -1,7 +1,7 @@
 # Trading AI Implementation Plan
 
 **Workspace:** `TRADING_AI`
-**Status:** Read-only foundation and first INDODAX public ticker adapter added on isolated feature branch
+**Status:** Read-only foundation, INDODAX Trade API 2.0 ticker/depth/trades adapters, and separate legacy public pair metadata adapter
 **Execution principle:** one verified component at a time
 
 ## 0. Repository and integration baseline
@@ -55,7 +55,8 @@ Remaining:
 - [x] Implement INDODAX public 24-hour ticker adapter with strict symbol validation, numeric normalization, source/ingestion timestamps, and freshness rejection.
 - [x] Add order-book depth adapter with bid/ask ordering checks, crossed-book rejection, spread calculation, and explicit ingestion-only timestamp quality.
 - [x] Add recent-trades adapter with trade ID/field validation, newest-first validation, source timestamp freshness checks, and bounded request limits.
-- [ ] Add pair metadata and historical candles.
+- [x] Add INDODAX legacy public REST pair metadata and price-increment adapter, kept separate from Trade API 2.0.
+- [ ] Add historical candles after verifying a supported, documented endpoint.
 - [ ] Implement one global reference provider (CoinGecko or CoinMarketCap) for market cap, global volume, dominance, and asset metadata.
 - [ ] Add stable asset/pair mapping and quote-currency conversion records.
 - [ ] Persist source timestamps, ingestion timestamps, raw references, and normalized observations.
@@ -63,7 +64,7 @@ Remaining:
 - [ ] Add official news / exchange announcement ingestion with publication time and source URL.
 - [ ] Add derivatives and on-chain providers only after their usefulness and API terms are validated.
 
-The INDODAX Trade API 2.0 public adapters use `GET /api/v2/ticker/24hr`, `GET /api/v2/depth`, and `GET /api/v2/trades`. Public endpoints do not require API-key authentication. Ticker and trade timestamps are validated in milliseconds. The depth response has no exchange timestamp in the documented payload, so the adapter explicitly marks its timestamp quality as ingestion-only rather than pretending it can verify source age. The adapters reject malformed, stale, mismatched, unsorted, or crossed data. They are ingestion components only and have no order or account capability.
+The INDODAX Trade API 2.0 public adapters use `GET /api/v2/ticker/24hr`, `GET /api/v2/depth`, and `GET /api/v2/trades`. The separate legacy public REST metadata adapter uses `GET https://indodax.com/api/pairs` and `GET https://indodax.com/api/price_increments`. Public endpoints do not require API-key authentication. Ticker and trade timestamps are validated in milliseconds. The depth response has no exchange timestamp in the documented payload, so the adapter explicitly marks its timestamp quality as ingestion-only rather than pretending it can verify source age. The adapters reject malformed, stale, mismatched, unsorted, or crossed data. Pair metadata maps the exchange's `traded_currency` to base asset and `base_currency` to quote asset, validates the pair symbol, and joins price increments only by exact `ticker_id`. Metadata has ingestion-time provenance only, because the documented payload has no source timestamp. Missing increments remain null, never guessed. These are ingestion components only and have no order or account capability.
 
 Source authority:
 - INDODAX governs executable price, local order book, and account/order records for INDODAX pairs.
@@ -151,7 +152,7 @@ The previous 3–6 week estimate remains indicative only. The current delivered 
 
 ## 10. Next actions
 
-1. Extend INDODAX public ingestion to order book and recent trades, then historical candles.
+1. Extend INDODAX public ingestion with documented pair metadata; investigate and verify a supported historical candle source before implementation.
 2. Add one global reference feed for market cap and dominance.
 3. Add dedicated D1 storage for raw observations and normalized market snapshots.
 4. Expose an authenticated read-only market-data endpoint to the Trading AI dashboard.
