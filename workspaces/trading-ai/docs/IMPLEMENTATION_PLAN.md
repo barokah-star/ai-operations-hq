@@ -1,7 +1,7 @@
 # Trading AI Implementation Plan
 
 **Workspace:** `TRADING_AI`
-**Status:** Read-only foundation and first INDODAX public ticker adapter added on isolated feature branch
+**Status:** Read-only INDODAX BTC/IDR market view implemented on isolated feature branch; pending CI, review, and deployment
 **Execution principle:** one verified component at a time
 
 ## 0. Repository and integration baseline
@@ -75,6 +75,7 @@ All source adapters must preserve provenance, UTC timestamps, units, quote curre
 
 ## 2B. Admin market intelligence view
 
+- [x] INDODAX BTC/IDR local market snapshot: ticker, bid/ask, spread, top order-book levels, recent trades, and source freshness disclosure.
 - [ ] Global market snapshot: total market cap, 24h volume, BTC/ETH dominance, sentiment if available.
 - [ ] Local market snapshot: INDODAX pair price, spread, order-book depth, volume, and freshness.
 - [ ] Cross-source discrepancy indicator with source timestamps.
@@ -154,6 +155,6 @@ The previous 3–6 week estimate remains indicative only. The current delivered 
 1. Extend INDODAX public ingestion to order book and recent trades, then historical candles.
 2. Add one global reference feed for market cap and dominance.
 3. Add dedicated D1 storage for raw observations and normalized market snapshots.
-4. Expose an authenticated read-only market-data endpoint to the Trading AI dashboard.
+4. Expand the authenticated read-only market-data endpoint after the BTC/IDR integration passes CI and Owner review.
 5. Design the read-only private account adapter only after secret storage and permission handling are verified.
 6. Build quantitative research and paper-trading ledger before any order execution work.
