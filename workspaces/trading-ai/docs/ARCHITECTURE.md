@@ -191,3 +191,56 @@ A connector is not "supported" until its actual account type and API permissions
 - No withdrawal or transfer capability.
 - No production self-modification.
 - No live mode until release gates are met.
+
+
+## 11. Multi-source market intelligence
+
+Trading AI must not treat one external feed as universal truth. Use source-specific adapters and keep raw observations, normalized observations, and derived features distinct.
+
+### Source roles and authority
+
+| Data domain | Preferred source | Role / authority |
+|---|---|---|
+| Local execution price, order book, recent trades, pair rules | INDODAX public market API | Execution venue truth for INDODAX IDR pairs |
+| Account balances, open orders, fills, account trade history | INDODAX private API | Account truth; read-only permission first |
+| Global price, market cap, circulating supply, volume, BTC/ETH dominance | CoinGecko or CoinMarketCap | Independent global context and cross-check |
+| Historical candles | INDODAX for local pair history; global provider for broader comparison | Research and backtesting, preserving source identity |
+| Derivatives: funding, open interest, liquidations | Dedicated derivatives provider or supported CMC endpoint | Context only; never substitute for spot order-book data |
+| On-chain metrics | Blockchain-native sources / reputable on-chain data provider | Network and flow context |
+| News, exchange notices, regulation, macro events | Official exchange / regulator / project sources, then reputable news feeds | Event context; source and publication time required |
+| Social sentiment / trending | Reputable aggregator | Low-confidence contextual feature, not a direct trade trigger |
+
+### Data pipeline
+
+`Source adapters -> ingestion scheduler -> raw observation store -> normalization & asset mapping -> validation / freshness / outlier checks -> feature store -> quant engine -> agents -> risk gateway`
+
+- Keep original source, market/pair, quote currency, source timestamp, ingestion timestamp, and retrieval status for every observation.
+- Normalize all timestamps to UTC internally; render WIB in the Owner dashboard.
+- Normalize units and quote currencies explicitly. Never compare IDR, USD, and USDT values without a recorded conversion rate and timestamp.
+- Map assets by stable provider IDs and exchange pair identifiers, not ticker symbol alone.
+- Keep raw source payloads or auditable references so a decision can be reconstructed.
+- Store calculated indicators as derived data with formula/version and input window.
+
+### Conflict and confidence policy
+
+- INDODAX order book and last-trade data govern INDODAX order execution decisions.
+- Global aggregators are reference prices, not executable quotes.
+- If sources diverge beyond configured thresholds, flag the discrepancy, lower confidence, and block affected strategies until resolved.
+- Stale, incomplete, malformed, or outlier data must not silently be replaced by a different source.
+- News and sentiment are explanatory context. They cannot independently authorize orders.
+- Every signal and report records which sources contributed and their timestamps.
+
+### Cost and reliability policy
+
+Start with public endpoints and free tiers where permitted. Add API keys only in server-side secrets after checking terms, quotas, attribution, and retention conditions. Cache by endpoint-specific refresh requirements, rate-limit every adapter, and pause/queue analysis when quotas are exhausted. No paid plan or paid fallback without Owner approval.
+
+### First implementation order
+
+1. INDODAX public market data: pair metadata, ticker, trades, depth, candles.
+2. CoinGecko or CoinMarketCap global metrics and asset mapping, with one selected primary and the other optional cross-check.
+3. Historical data storage and freshness/outlier validation.
+4. News and official-announcement ingestion.
+5. Derivatives and on-chain feeds only when they add measurable value to a tested strategy.
+6. INDODAX private account adapter with read-only permission, after secure secret storage is ready.
+
+Do not scrape arbitrary websites as a primary real-time trading feed. Prefer documented APIs, official announcements, and RSS feeds with clear provenance.
